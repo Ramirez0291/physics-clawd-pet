@@ -26,6 +26,99 @@ button.quiet { padding: 0; border: 0; color: var(--note); }
 button.quiet:hover:not(:disabled) { color: var(--amber); }
 .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); font: var(--type-note); color: var(--note); white-space: nowrap; cursor: pointer; }
 
+/* ---------- 专属绝活条与驻场舞台 ---------- */
+
+.sig-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.sig-bar::before {
+  content: '[绝活]';
+  margin-right: var(--space-1);
+  font: var(--type-label);
+  color: var(--amber);
+}
+.sig-bar button {
+  height: 24px;
+  padding: 0 var(--space-2);
+  font: var(--type-note);
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--bright);
+}
+.sig-bar button:hover:not(:disabled) {
+  background: var(--amber);
+  color: var(--on-fill);
+}
+
+.stage-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.stage-title {
+  font: var(--type-label);
+  color: var(--muted);
+}
+.stage-title::before { content: 'stage/ '; color: var(--amber); }
+.stage-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.stage-actions button {
+  height: 22px;
+  padding: 0 var(--space-2);
+  font: var(--type-note);
+}
+.stage-actions .dismiss-all:not(:disabled) {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.stage-actions .dismiss-all:hover:not(:disabled) {
+  background: var(--amber);
+  color: var(--on-fill);
+}
+.stage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-height: 22px;
+  align-items: center;
+}
+.stage-empty { font: var(--type-note); color: var(--note); }
+.stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 1px solid var(--rule);
+  background: var(--bg);
+  font: var(--type-note);
+}
+.stage-chip .badge { font: var(--type-label); color: var(--amber); }
+.stage-chip .badge.auto { color: var(--green); }
+.stage-chip .chip-name { color: var(--bright); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-chip .chip-mode { color: var(--note); }
+.stage-chip button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  font: 400 14px/1 var(--font-mono);
+  color: var(--note);
+}
+.stage-chip button:hover { color: var(--red); }
+
 /* ---------- 状态行 ---------- */
 
 .telemetry summary { display: flex; align-items: center; gap: var(--space-2); min-height: 20px; font: var(--type-note); color: var(--note); list-style: none; cursor: pointer; }

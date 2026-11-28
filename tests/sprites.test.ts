@@ -31,6 +31,35 @@ describe('原画贴图骨架', () => {
     expect(() => invalid({ src: 'a.png', crop: [0, 0, 0, 3] })).toThrow(/裁剪/);
     expect(() => invalid({ src: 'a.png', crop: [0, 0, 2, 3], polygon: [[0, 0], [1, 1]] })).toThrow(/轮廓/);
     expect(() => invalid({ src: 'a.png', crop: [0, 0, 2, 3], cutoutImages: [{ crop: [0, 0, -2, 3] }] })).toThrow(/裁剪/);
+    expect(() => invalid({ src: 'a.png', crop: [0, 0, 20, 40], alphaCutoff: 255 })).toThrow(/裁剪/);
+  });
+
+  it('重绘的 miss.claude 在待机时用原画骨架眨眼、跟随光标和摆动呆毛', () => {
+    const skin = findSkin('miss-claude');
+    const pet = new Pet(DEFAULT_TUNING, skin.grid, { left: 0, top: 0, right: 1200, bottom: 800 });
+    pet.placeOnFloor(600);
+    const eyes = skin.parts.flatMap((part, i) => part.role === 'eye' ? [i] : []);
+    const ahoge = skin.parts.findIndex(part => part.id === 'ahoge');
+    expect(eyes).toHaveLength(2);
+    expect(skin.parts[ahoge].pivot).toBeDefined();
+    expect(skin.parts.every(part => part.image?.src.includes('character-v2'))).toBe(true);
+    pet.t = 0.2;
+    pet.cursor = { x: pet.pos.x - 200, y: pet.pos.y };
+    const left = computePose(pet, skin);
+    pet.cursor.x = pet.pos.x + 200;
+    const right = computePose(pet, skin);
+    pet.t = 3.32;
+    const blink = computePose(pet, skin);
+    const blinkItems = layoutItems(skin, blink);
+    expect(left.motion).toBeUndefined();
+    for (const eye of eyes) {
+      expect(right.parts[eye].dx).toBeGreaterThan(left.parts[eye].dx);
+      expect(blink.parts[eye].sy).toBeLessThan(right.parts[eye].sy);
+      expect(skin.parts[eye].closedImage?.src).toContain('motion-atlas-v2');
+      expect(blinkItems[eye].closed).toBe(true);
+      expect(blinkItems[eye].hh).toBeCloseTo(skin.parts[eye].rect[3] * blink.torso.sy / 2);
+    }
+    expect(blink.parts[ahoge].rot).not.toBeCloseTo(right.parts[ahoge].rot, 4);
   });
 
   it('miss.claude 能切换、坐下来敲电脑并绕肩举手，沿用全部物理状态', () => {
@@ -51,5 +80,20 @@ describe('原画贴图骨架', () => {
     pet.grab(pet.pos.x, pet.pos.y);
     expect(pet.mode).toBe('held');
     expect(layoutItems(skin, computePose(pet, skin)).every((p) => [p.cx, p.cy, p.hw, p.hh, p.rot].every(Number.isFinite))).toBe(true);
+  });
+
+  it.each(['gemini', 'codex'])('%s 眨眼沿用待机立绘的位置和尺寸', (id) => {
+    const skin = findSkin(id);
+    const pet = new Pet(DEFAULT_TUNING, skin.grid, { left: 0, top: 0, right: 1200, bottom: 800 });
+    pet.placeOnFloor(600);
+    pet.t = 4.1;
+    const pose = computePose(pet, skin);
+    const [closed] = layoutItems(skin, pose);
+    const [open] = layoutItems(skin, { ...pose, blink: false });
+    expect(pose.motion).toBeUndefined();
+    expect(closed.closed).toBe(true);
+    expect(closed.part?.closedImage?.src).toBe(closed.part?.image?.src);
+    expect(closed.part?.closedImage?.crop.slice(2)).toEqual(closed.part?.image?.crop.slice(2));
+    expect(closed).toEqual({ ...open, closed: true });
   });
 });

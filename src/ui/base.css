@@ -170,6 +170,8 @@ input[type='checkbox']:checked { background: var(--amber); border-color: var(--a
 /* ---------- 标签页 ---------- */
 
 .tabs button {
+  position: relative;
+  flex: none;
   height: var(--control);
   padding: 0;
   border: 0;
@@ -180,10 +182,17 @@ input[type='checkbox']:checked { background: var(--amber); border-color: var(--a
 }
 .tabs button::before { content: '>'; margin-right: var(--space-1); font: var(--type-label); color: transparent; }
 .tabs button:hover:not(:disabled) { color: var(--bright); }
-.tabs button[aria-selected='true'] { border-bottom: 2px solid var(--bright); color: var(--bright); font-weight: 700; }
+.tabs button[aria-selected='true'] { color: var(--bright); }
 .tabs button[aria-selected='true']::before { color: var(--amber); }
+.tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  border-block-end: 2px solid var(--bright);
+}
 
-/* 标签长短或数量会变时从左排，不进栏 */
-.tabs.track { display: flex; gap: var(--space-3); border-bottom: 1px solid var(--rule); }
-.tabs.track button { border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs.track button[aria-selected='true'] { border-bottom-color: var(--bright); }
+/* 标签长短或数量会变时从左排，单行可横滚不折行 */
+.tabs.track { display: flex; gap: var(--space-3); overflow-x: auto; border-bottom: 1px solid var(--rule); scrollbar-width: none; }
+.tabs.track::-webkit-scrollbar { display: none; }
+.tabs.track button { border-bottom: 0; }
+.tabs.track button[aria-selected='true']::after { inset: auto 0 0; }

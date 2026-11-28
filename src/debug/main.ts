@@ -27,10 +27,23 @@ const MODE_NAMES: Record<string, string> = {
   coin: '吃TOKEN',
   read: '读书',
   write: '写字',
+  guard: '举盾',
   think: '思考',
   perch: '坐标题栏',
   peek: '边缘探头',
   hop: '跳窗蓄力',
+  banana: '掏大香蕉',
+  alchemy: '搓原子周期表',
+  scroll: '百万长卷',
+  mcp: '撒全家桶',
+  ponder: '84s憋大招',
+  dive: '深度求索',
+  spout: '喷水柱',
+  shove: '挤下窗台',
+  pout: '吃醋跺脚',
+  highFive: '跃起击掌',
+  gossip: '吃瓜指点',
+  carry: '抱卷跑腿',
   chime: '报时',
   stretch: '伸懒腰',
   sign: '举牌子',
@@ -165,6 +178,7 @@ async function main() {
   }
   const defsFor = (keys: TuningKey[]) => keys.map((key) => PARAM_DEFS.find((def) => def.key === key)!);
   createGroup('大小与日常', 'common', defsFor(['petScale', 'walkSpeed', 'avoidInput']));
+  createGroup('多宠驻场与联动', 'common', defsFor(['arenaAuto', 'arenaStaySec', 'contextBloat']));
   createGroup('抛掷手感', 'common', defsFor(['throwMul', 'floorRestitution']));
   for (const name of new Set(PARAM_DEFS.map((def) => def.group))) {
     const view = ['行为', '小动作', '避让输入框'].includes(name) ? 'behavior'
@@ -276,12 +290,18 @@ async function main() {
     actionDialog.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
   };
   $('closeActions').onclick = () => actionDialog.close();
-  actionDialog.addEventListener('click', (e) => {
-    const rect = actionDialog.getBoundingClientRect();
-    if (e.target === actionDialog && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
-      actionDialog.close();
-    }
-  });
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    actionDialog.addEventListener('click', (e) => {
+      if (e.target !== actionDialog) return;
+      const rect = actionDialog.getBoundingClientRect();
+      const inside =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!inside) actionDialog.close();
+    });
+  }
 
   // ---------- 覆盖层状态 ----------
 
@@ -316,12 +336,36 @@ async function main() {
         group.append(...skins.map(({ id, name }) => new Option(name, id, false, id === s.skin)));
         return [group];
       }));
-      // 当前形象不会的小动作按钮置灰（摸摸和提醒动作谁都会）
+      // 当前形象不会的小动作按钮置灰（摸摸和提醒动作谁都会），专属绝活同步到顶部快捷栏
+      const SPECIAL_ACTS: [string, string][] = [
+        ['banana', '掏大香蕉'],
+        ['alchemy', '搓原子周期表'],
+        ['scroll', '百万长卷'],
+        ['mcp', '撒全家桶'],
+        ['ponder', '84s憋大招'],
+        ['dive', '深度求索'],
+        ['spout', '喷水柱'],
+        ['guard', '举盾'],
+      ];
+      const specialSet = new Set(SPECIAL_ACTS.map(([k]) => k));
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) {
         const act = b.dataset.act!;
+        if (specialSet.has(act)) b.hidden = !s.actions.includes(act);
         b.disabled = act !== 'petted' && !b.hasAttribute('data-cue') && !s.actions.includes(act);
-        b.title = b.disabled ? '这个形象不会这个动作' : '';
+        b.title = b.disabled ? '这个形象不会这个动作' : act === 'guard' ? '提前举盾，可抵住一次横向急停' : '';
       }
+      const sigActs = SPECIAL_ACTS.filter(([k]) => s.actions.includes(k));
+      const sigBar = $('signatureBar');
+      sigBar.hidden = sigActs.length === 0;
+      sigBar.replaceChildren(
+        ...sigActs.map(([act, label]) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = label;
+          btn.onclick = () => cmd('act', act);
+          return btn;
+        }),
+      );
       const affection = document.querySelector<HTMLButtonElement>('[data-act="petted"]');
       if (affection) {
         affection.title = s.category === 'humanoid' ? '脸红、双手合在胸前，安静地表达喜欢' : '摸摸头';
@@ -364,7 +408,68 @@ async function main() {
     }
   }
 
+  let lastStageSig = '';
+  function renderStage(t: Telemetry) {
+    const squad = t.squad ?? [];
+    const minis = t.minis ?? 0;
+    const hasExtras = squad.length > 0 || minis > 0;
+    $<HTMLButtonElement>('dismissAllBtn').disabled = !hasExtras;
+    const sig = `${squad.map((m) => `${m.key}:${m.manual ? 'm' : 'a'}:${m.leaveIn ?? '-'}:${m.mode}`).join('|')}#${minis}`;
+    if (sig === lastStageSig) return;
+    lastStageSig = sig;
+    const list = $('stageList');
+    if (!hasExtras) {
+      const empty = document.createElement('span');
+      empty.className = 'stage-empty';
+      empty.textContent = '仅主宠在场 · 其他 AI 干活会自动召唤搭档，完事自动退场（Alt+左键或中键点搭档可秒送回）';
+      list.replaceChildren(empty);
+      return;
+    }
+    const chips: HTMLElement[] = [];
+    for (const m of squad) {
+      const chip = document.createElement('span');
+      chip.className = 'stage-chip';
+      const badge = document.createElement('span');
+      badge.className = m.manual ? 'badge' : 'badge auto';
+      badge.textContent = m.manual ? '[常驻]' : m.leaveIn !== null ? `[${m.leaveIn}s退场]` : '[联动中]';
+      const name = document.createElement('span');
+      name.className = 'chip-name';
+      name.textContent = m.name;
+      const mode = document.createElement('span');
+      mode.className = 'chip-mode';
+      mode.textContent = `· ${MODE_NAMES[m.mode] ?? m.mode}`;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '×';
+      close.title = '送这只搭档回去（桌面上也可 Alt+左键 或 中键 点它）';
+      close.setAttribute('aria-label', `送回 ${m.name}`);
+      close.onclick = () => cmd('squad-dismiss', m.key);
+      chip.append(badge, name, mode, close);
+      chips.push(chip);
+    }
+    if (minis > 0) {
+      const chip = document.createElement('span');
+      chip.className = 'stage-chip';
+      const badge = document.createElement('span');
+      badge.className = 'badge auto';
+      badge.textContent = '[分身]';
+      const name = document.createElement('span');
+      name.className = 'chip-name';
+      name.textContent = `迷你子代理 ×${minis}`;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '×';
+      close.title = '让所有迷你分身收工退场';
+      close.setAttribute('aria-label', '送回所有迷你分身');
+      close.onclick = () => cmd('act', 'mini-clear');
+      chip.append(badge, name, close);
+      chips.push(chip);
+    }
+    list.replaceChildren(...chips);
+  }
+
   bus.on('telemetry', (t: Telemetry) => {
+    renderStage(t);
     for (const action of ['perch', 'peek', 'hop']) {
       const button = document.querySelector<HTMLButtonElement>(`[data-act="${action}"]`);
       if (!button) continue;
@@ -411,6 +516,10 @@ async function main() {
   $('pause').onclick = () => cmd('pause');
   $('step').onclick = () => cmd('step');
   $('reset').onclick = () => cmd('reset');
+  $('dismissAllBtn').onclick = () => cmd('dismiss-extras');
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stage-cmd]')) {
+    b.onclick = () => cmd('act', b.dataset.stageCmd);
+  }
   $('nextScreen').onclick = () => cmd('next-screen');
   $('replay').onclick = () => cmd('replay');
   $('openAssistant').onclick = () => void openAssistantPanel();

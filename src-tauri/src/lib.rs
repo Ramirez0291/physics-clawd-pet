@@ -114,6 +114,7 @@ struct Texts {
     ics_filter: &'static str,
     /// 下面三个里的 {name} 换成当前形象的名字
     reset: &'static str,
+    dismiss_extras: &'static str,
     hide: &'static str,
     show: &'static str,
     character: &'static str,
@@ -137,6 +138,7 @@ const ZH: Texts = Texts {
     pick_ics: "选择日历文件",
     ics_filter: "iCalendar 日历 (*.ics)",
     reset: "把 {name} 叫回来",
+    dismiss_extras: "送回搭档与分身",
     hide: "隐藏 {name}",
     show: "显示 {name}",
     character: "形象",
@@ -158,6 +160,7 @@ const EN: Texts = Texts {
     pick_ics: "Choose a calendar file",
     ics_filter: "iCalendar (*.ics)",
     reset: "Bring {name} back",
+    dismiss_extras: "Dismiss partners & minis",
     hide: "Hide {name}",
     show: "Show {name}",
     character: "Character",
@@ -180,6 +183,7 @@ const JA: Texts = Texts {
     pick_ics: "カレンダーファイルを選択",
     ics_filter: "iCalendar (*.ics)",
     reset: "{name}を呼び戻す",
+    dismiss_extras: "相棒とミニを帰す",
     hide: "{name}を隠す",
     show: "{name}を表示",
     character: "キャラクター",
@@ -568,6 +572,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let assistant = MenuItem::with_id(app, "assistant", t.assistant, true, None::<&str>)?;
     let debug = MenuItem::with_id(app, "debug", t.debug, true, None::<&str>)?;
     let reset = MenuItem::with_id(app, "reset", t.reset.replace("{name}", name), true, None::<&str>)?;
+    let dismiss_extras = MenuItem::with_id(app, "dismiss-extras", t.dismiss_extras, true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", t.hide.replace("{name}", name), true, None::<&str>)?;
     let skins = Submenu::with_id(app, "skins", t.character, true)?;
     let size = Submenu::with_id(app, "size", t.size, true)?;
@@ -582,7 +587,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .transpose()?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&assistant, &debug, &reset, &hide, &skins, &size];
+    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&assistant, &debug, &reset, &dismiss_extras, &hide, &skins, &size];
     if let Some(input) = &input {
         items.push(input);
     }
@@ -603,6 +608,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "reset" => {
                 let _ = app.emit("debug-cmd", serde_json::json!({ "cmd": "reset" }));
+            }
+            "dismiss-extras" => {
+                let _ = app.emit("debug-cmd", serde_json::json!({ "cmd": "dismiss-extras" }));
             }
             "hide" => {
                 let hidden = {

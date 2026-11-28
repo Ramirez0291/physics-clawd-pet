@@ -10,6 +10,7 @@ import type { Pet } from '../engine/pet';
 import { type Bus, ccDecide } from '../platform/host';
 import type { Bubbles } from './bubbles';
 import type { Minis } from './minis';
+import type { FactionSquad } from './squad';
 
 /** 同一会话一轮干了多久才值得庆祝（用了工具也算） */
 const CELEBRATE_MS = 8000;
@@ -44,6 +45,7 @@ export class ClaudeLink {
     private bubbles: Bubbles,
     private minis: Minis,
     private settings: () => ClaudeSettings,
+    private squad?: FactionSquad,
   ) {}
 
   start() {
@@ -74,7 +76,14 @@ export class ClaudeLink {
   }
 
   private updateMood() {
-    this.pet.setAgentMood(this.tracker.mood(Date.now()));
+    const now = Date.now();
+    this.tracker.mood(now); // 触发过期会话清理
+    if (this.squad) {
+      this.squad.syncProviders(this.tracker.byProvider(now));
+    } else {
+      this.pet.setAgentMood(this.tracker.mood(now));
+      this.pet.setBloat?.(this.pet.tuning?.contextBloat ? this.tracker.maxBloat(now) : 0);
+    }
   }
 
   private publish() {
@@ -85,8 +94,9 @@ export class ClaudeLink {
   private react(r: Reaction) {
     const s = this.settings();
     switch (r.kind) {
-      case 'done':
-        if (s.celebrate && (r.tools > 0 || r.turnMs >= CELEBRATE_MS)) this.pet.cue('celebrate');
+      case 'done': {
+        const actor = this.squad ? this.squad.petFor(r.provider) : this.pet;
+        if (s.celebrate && (r.tools > 0 || r.turnMs >= CELEBRATE_MS)) actor.cue('celebrate');
         if (s.doneBubble && r.turnMs >= DONE_BUBBLE_MS) {
           this.bubbles.post({
             key: `done:${r.session}`,
@@ -98,11 +108,13 @@ export class ClaudeLink {
           });
         }
         break;
+      }
       case 'error': {
         const now = Date.now();
         if (s.zap && now - this.lastZap >= ZAP_COOLDOWN) {
           this.lastZap = now;
-          this.pet.cue('zap');
+          const actor = this.squad ? this.squad.petFor(r.provider) : this.pet;
+          actor.cue('zap');
         }
         break;
       }

@@ -169,6 +169,14 @@ export function imagePiece(def: PartImage): HTMLCanvasElement | null {
     g.fill();
   }
   g.globalCompositeOperation = 'source-over';
+  if (def.alphaCutoff) {
+    const rgba = g.getImageData(0, 0, w, h);
+    const range = 255 - def.alphaCutoff;
+    for (let i = 3; i < rgba.data.length; i += 4) {
+      rgba.data[i] = Math.max(0, (rgba.data[i] - def.alphaCutoff) * 255 / range);
+    }
+    g.putImageData(rgba, 0, 0);
+  }
   if (def.sampleStep && def.sampleStep > 1) {
     const sampled = document.createElement('canvas');
     sampled.width = Math.max(1, Math.round(w / def.sampleStep));

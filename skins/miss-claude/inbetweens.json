@@ -1,0 +1,902 @@
+{
+  "motions": {
+    "walk": {
+      "samplesPerFrame": 4,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              0,
+              179,
+              272
+            ],
+            "registration": [
+              103,
+              272,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              181,
+              0,
+              179,
+              271
+            ],
+            "registration": [
+              283,
+              271,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              362,
+              0,
+              178,
+              271
+            ],
+            "registration": [
+              462,
+              271,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              542,
+              0,
+              179,
+              271
+            ],
+            "registration": [
+              643,
+              271,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              723,
+              0,
+              179,
+              271
+            ],
+            "registration": [
+              826,
+              271,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              904,
+              0,
+              180,
+              271
+            ],
+            "registration": [
+              1009,
+              271,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1086,
+              0,
+              179,
+              272
+            ],
+            "registration": [
+              1192,
+              272,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1267,
+              0,
+              179,
+              272
+            ],
+            "registration": [
+              1373,
+              272,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1448,
+              0,
+              177,
+              272
+            ],
+            "registration": [
+              1553,
+              272,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1627,
+              0,
+              177,
+              272
+            ],
+            "registration": [
+              1731,
+              272,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1806,
+              0,
+              178,
+              272
+            ],
+            "registration": [
+              1911,
+              272,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              274,
+              179,
+              272
+            ],
+            "registration": [
+              105,
+              546,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    },
+    "stretch": {
+      "samplesPerFrame": 10,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              181,
+              274,
+              186,
+              295
+            ],
+            "registration": [
+              274,
+              569,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              369,
+              274,
+              186,
+              295
+            ],
+            "registration": [
+              462,
+              569,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              557,
+              274,
+              185,
+              295
+            ],
+            "registration": [
+              649,
+              569,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              744,
+              274,
+              185,
+              294
+            ],
+            "registration": [
+              836,
+              568,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              931,
+              274,
+              185,
+              294
+            ],
+            "registration": [
+              1023,
+              568,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1118,
+              274,
+              184,
+              294
+            ],
+            "registration": [
+              1210,
+              568,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1304,
+              274,
+              184,
+              294
+            ],
+            "registration": [
+              1396,
+              568,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1490,
+              274,
+              183,
+              293
+            ],
+            "registration": [
+              1581,
+              567,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1675,
+              274,
+              183,
+              293
+            ],
+            "registration": [
+              1766,
+              567,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1860,
+              274,
+              183,
+              293
+            ],
+            "registration": [
+              1951,
+              567,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              571,
+              184,
+              293
+            ],
+            "registration": [
+              91,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              186,
+              571,
+              185,
+              293
+            ],
+            "registration": [
+              278,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              373,
+              571,
+              185,
+              293
+            ],
+            "registration": [
+              465,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              560,
+              571,
+              185,
+              293
+            ],
+            "registration": [
+              652,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              747,
+              571,
+              186,
+              293
+            ],
+            "registration": [
+              840,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              935,
+              571,
+              186,
+              293
+            ],
+            "registration": [
+              1028,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1123,
+              571,
+              187,
+              293
+            ],
+            "registration": [
+              1216,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1312,
+              571,
+              188,
+              293
+            ],
+            "registration": [
+              1406,
+              864,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1502,
+              571,
+              187,
+              293
+            ],
+            "registration": [
+              1595,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1691,
+              571,
+              186,
+              293
+            ],
+            "registration": [
+              1784,
+              864,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              866,
+              185,
+              293
+            ],
+            "registration": [
+              92,
+              1159,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              187,
+              866,
+              184,
+              293
+            ],
+            "registration": [
+              278,
+              1159,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              373,
+              866,
+              183,
+              293
+            ],
+            "registration": [
+              464,
+              1159,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              558,
+              866,
+              183,
+              293
+            ],
+            "registration": [
+              649,
+              1159,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              743,
+              866,
+              184,
+              294
+            ],
+            "registration": [
+              835,
+              1160,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              929,
+              866,
+              185,
+              294
+            ],
+            "registration": [
+              1021,
+              1160,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1116,
+              866,
+              186,
+              295
+            ],
+            "registration": [
+              1209,
+              1161,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    },
+    "perch": {
+      "samplesPerFrame": 4,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1304,
+              866,
+              213,
+              280
+            ],
+            "registration": [
+              1411,
+              1091,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1519,
+              866,
+              214,
+              277
+            ],
+            "registration": [
+              1626,
+              1091,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1735,
+              866,
+              213,
+              280
+            ],
+            "registration": [
+              1841,
+              1091,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1735,
+              866,
+              213,
+              280
+            ],
+            "registration": [
+              1841,
+              1091,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1519,
+              866,
+              214,
+              277
+            ],
+            "registration": [
+              1626,
+              1091,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1304,
+              866,
+              213,
+              280
+            ],
+            "registration": [
+              1411,
+              1091,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    },
+    "peek": {
+      "samplesPerFrame": 4,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              1163,
+              251,
+              240
+            ],
+            "registration": [
+              120,
+              1401,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              253,
+              1163,
+              253,
+              239
+            ],
+            "registration": [
+              375,
+              1400,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              508,
+              1163,
+              255,
+              239
+            ],
+            "registration": [
+              631,
+              1400,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              508,
+              1163,
+              255,
+              239
+            ],
+            "registration": [
+              631,
+              1400,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              253,
+              1163,
+              253,
+              239
+            ],
+            "registration": [
+              375,
+              1400,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              1163,
+              251,
+              240
+            ],
+            "registration": [
+              120,
+              1401,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    },
+    "balance": {
+      "samplesPerFrame": 4,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              765,
+              1163,
+              232,
+              283
+            ],
+            "registration": [
+              881,
+              1446,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              999,
+              1163,
+              232,
+              283
+            ],
+            "registration": [
+              1114,
+              1446,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1233,
+              1163,
+              232,
+              282
+            ],
+            "registration": [
+              1348,
+              1445,
+              0.08333333333333333
+            ]
+          }
+        ],
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1233,
+              1163,
+              232,
+              282
+            ],
+            "registration": [
+              1348,
+              1445,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              999,
+              1163,
+              232,
+              283
+            ],
+            "registration": [
+              1114,
+              1446,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              765,
+              1163,
+              232,
+              283
+            ],
+            "registration": [
+              881,
+              1446,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    },
+    "stumble": {
+      "samplesPerFrame": 4,
+      "transitions": [
+        [
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1467,
+              1163,
+              228,
+              281
+            ],
+            "registration": [
+              1581,
+              1444,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              1697,
+              1163,
+              227,
+              282
+            ],
+            "registration": [
+              1811,
+              1445,
+              0.08333333333333333
+            ]
+          },
+          {
+            "src": "inbetweens.webp",
+            "crop": [
+              0,
+              1448,
+              225,
+              282
+            ],
+            "registration": [
+              113,
+              1730,
+              0.08333333333333333
+            ]
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -52,7 +52,7 @@ const height = Math.round(idleImage.crop[3] / idleImage.sampleStep);
 const idleX = 10 - (cx - idleImage.crop[0]) * width / idleImage.crop[2] * unit;
 const skin = {
   id: 'blue-whale',
-  name: '蓝色大肥鱼',
+  name: 'DeepSeek',
   category: 'humanoid',
   description: '深海女仆鲸鱼娘的原图像素帧，保留蓝色长发、环形呆毛、白色女仆头饰、鳍耳、围裙与鲸尾。',
   grid: [20, 24],

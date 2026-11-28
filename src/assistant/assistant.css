@@ -1,9 +1,63 @@
 /* 小助手。共用的颜色、控件和网格在 ui/base.css。 */
 @import '../ui/base.css';
 
-.tab-bar { flex: none; padding: var(--space-2) var(--space-4) 0; }
+.tab-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.tab-bar .tabs.track { flex: 1; min-width: 0; border-bottom: 0; }
 .tab-bar .tabs button { white-space: nowrap; }
+button.quiet { flex: none; padding: 0; border: 0; font: var(--type-note); color: var(--note); }
+button.quiet:hover:not(:disabled) { color: var(--amber); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
 section { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* 四阵营联动状态矩阵 */
+.cc-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.cc-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  text-align: left;
+}
+.cc-card[aria-pressed='true'] {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+.cc-card-name {
+  min-width: 0;
+  font: var(--type-head);
+  color: var(--bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cc-card-badge {
+  flex: none;
+  font: var(--type-label);
+  color: var(--muted);
+}
+.cc-card-badge.on { color: var(--green); }
+.cc-card-badge.active { color: var(--amber); }
+.cc-card-badge.err { color: var(--red); }
+.session-tag {
+  margin-right: var(--space-1);
+  font: var(--type-label);
+  color: var(--amber);
+}
 
 /* 压线标题的盒子，和调教面板的参数分组同一个样子 */
 .box { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); padding: 0 var(--space-3) var(--space-3); border: 1px solid var(--rule); }

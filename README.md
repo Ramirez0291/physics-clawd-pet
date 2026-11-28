@@ -13,8 +13,8 @@ Clawd is a desktop pet you can pick up and throw. A gentle toss and it lands on 
 
 | | | | |
 | :---: | :---: | :---: | :---: |
-| <img src="skins/clawd/gif/clawd-jump.gif" alt="Clawd jumps" height="150"> | <img src="skins/clawd-dsh/gif/clawd-dsh-think.gif" alt="Clawd? thinking" height="150"> | <img src="skins/deepseek/gif/deepseek-laptop.gif" alt="DeepSeek-chan typing" height="150"> | <img src="skins/miss-claude/gif/miss-claude-pet.gif" alt="miss.claude being petted" height="150"> |
-| [Clawd](skins/clawd/README.md) | [Clawd?](skins/clawd-dsh/README.md) | [DeepSeek 娘 / DeepSeek-chan](skins/deepseek/README.md) | [miss.claude](skins/miss-claude/README.md) |
+| <img src="skins/clawd/gif/clawd-jump.gif" alt="Clawd jumps" height="150"> | <img src="skins/clawd-dsh/gif/clawd-dsh-think.gif" alt="Clawd? thinking" height="150"> | <img src="skins/miss-claude/gif/miss-claude-pet.gif" alt="miss.claude being petted" height="150"> |
+| [Clawd](skins/clawd/README.md) | [Clawd?](skins/clawd-dsh/README.md) | [miss.claude](skins/miss-claude/README.md) |
 
 </div>
 
@@ -33,7 +33,7 @@ Windows 右下角没看见图标，先点时钟旁边的 **^** 看看。还找�
 
 平时 Clawd 沿着任务栏走，到了 Mac 上就沿着程序坞那一边走。光标从它面前经过，眼睛也跟着转。在它头上来回晃两下就是摸头。抓住一条腿，它会倒过来晃。松手时鼠标带点速度，就能把它甩出去。撞上墙或天花板，它有时会贴住，再蹬一脚翻下来。
 
-它也会把窗口的标题栏当落脚点。等它站上去，慢慢拖动窗口，它就跟着走。拖快了突然停手，窗口刹住了，它还在飞。miss.claude 和蓝色大肥鱼会坐在标题栏上晃腿，也会探头看看下面，再屈膝跳到旁边的窗口。 [蓝色大肥鱼](skins/blue-whale/README.md)
+它也会把窗口的标题栏当落脚点。等它站上去，慢慢拖动窗口，它就跟着走。拖快了突然停手，窗口刹住了，它还在飞。miss.claude 和DeepSeek会坐在标题栏上晃腿，也会探头看看下面，再屈膝跳到旁边的窗口。 [DeepSeek](skins/blue-whale/README.md)
 
 几块屏幕它都能逛，哪块在全屏打游戏或放视频，它就绕开哪块。点到桌宠外面，点击照样交给原来的窗口。它也能避开你正在打字的输入框。Mac 上要先从菜单栏打开「避开正在输入的文本框…」，再授予辅助功能权限。
 
@@ -169,7 +169,7 @@ tests/         Frontend tests
 
 ### Make a skin
 
-Add a `skin.json` in a new directory under `skins/` in the source tree. It shows up in the Character menu the next time you run the development build or rebuild the app. Clawd is a good starting point. The engine can animate a character made of a few colored rectangles once it knows which parts are the body, eyes, arms and legs. For more detail, use layered pixel art like DeepSeek-chan or PNG parts and motion atlases like miss.claude. [Clawd’s skin](skins/clawd/skin.json) · [DeepSeek-chan’s generator](scripts/skins/deepseek.mjs) · [miss.claude’s notes](skins/miss-claude/README.md) · [Skin fields](src/skin/types.ts)
+Add a `skin.json` in a new directory under `skins/` in the source tree. It shows up in the Character menu the next time you run the development build or rebuild the app. Clawd is a good starting point. The engine can animate a character made of a few colored rectangles once it knows which parts are the body, eyes, arms and legs. For more detail, use layered pixel art like  PNG parts and motion atlases like miss.claude. [Clawd’s skin](skins/clawd/skin.json) · [miss.claude’s notes](skins/miss-claude/README.md) · [Skin fields](src/skin/types.ts)
 
 ### License
 

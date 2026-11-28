@@ -45,6 +45,9 @@ interface Ghost {
 
 const GHOST_LIFE = 0.12;
 
+/** 附带独立皮肤一起画的宠物（兼容直接传 Pet，默认复用主宠皮肤） */
+export type ExtraPet = Pet | { pet: Pet; skin: Skin; clips?: Map<string, Clip> };
+
 /** 一块精灵画布：宠物先画进这里，再贴到主画布上 */
 interface Target {
   canvas: HTMLCanvasElement;
@@ -80,11 +83,12 @@ export class Renderer {
   private dpr = 1;
   private dirty: Rect[] = [];
   private frame: SpriteFrame | null = null;
+  private extraFrames = new Map<Pet, SpriteFrame>();
   private ghosts: Ghost[] = [];
   private ghostPool: HTMLCanvasElement[] = [];
   private lastSig = '';
   private fullClear = true;
-  /** 迷你 Clawd 之类的附加宠物：各有一块精灵画布 */
+  /** 迷你 Clawd 或同屏二号角色：各有一块精灵画布 */
   private extras = new Map<Pet, Target>();
   /** 当前皮肤解码好了的播片 */
   private clips = new Map<string, Clip>();
@@ -108,6 +112,7 @@ export class Renderer {
     this.skin = skin;
     this.lastSig = '';
     this.extras.clear();
+    this.extraFrames.clear();
     this.clips.clear();
   }
 
@@ -125,7 +130,16 @@ export class Renderer {
 
   /** 可点击区域 [x0, y0, x1, y1]（CSS 像素）：不透明像素包围盒 + 外扩 */
   hitRect(pad: number): [number, number, number, number] | null {
-    const o = this.frame?.opaque;
+    return this.boxOf(this.frame, pad);
+  }
+
+  /** 指定附加宠物的可点击区域（CSS 像素），支持多宠同屏独立抓取与摸头 */
+  hitRectFor(pet: Pet, pad: number): [number, number, number, number] | null {
+    return this.boxOf(this.extraFrames.get(pet) ?? null, pad);
+  }
+
+  private boxOf(f: SpriteFrame | null, pad: number): [number, number, number, number] | null {
+    const o = f?.opaque;
     if (!o) return null;
     const d = this.dpr;
     return [o.x0 / d - pad, o.y0 / d - pad, o.x1 / d + pad, o.y1 / d + pad];
@@ -137,12 +151,23 @@ export class Renderer {
     return r !== null && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   }
 
-  /** extras：一起画的附加宠物（不参与点击判定、没有残影） */
-  draw(pet: Pet, particles: ParticleSystem, T: Tuning, dt: number, extras: readonly Pet[] = []) {
+  /** CSS 像素坐标是否点在指定附加宠物上 */
+  hitTestFor(pet: Pet, x: number, y: number, pad: number): boolean {
+    const r = this.hitRectFor(pet, pad);
+    return r !== null && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+  }
+
+  /** extras：一起画的附加宠物（可自带独立皮肤，支持双宠/多宠同屏） */
+  draw(pet: Pet, particles: ParticleSystem, T: Tuning, dt: number, extras: readonly ExtraPet[] = []) {
     const main: Target = { canvas: this.sprite, ctx: this.sctx };
-    const frame = this.rasterize(pet, T, main);
+    const frame = this.rasterize(pet, this.skin, T, main, this.clips);
     this.frame = frame;
-    for (const p of this.extras.keys()) if (!extras.includes(p)) this.extras.delete(p);
+    const extraList = extras.map((e) =>
+      'pet' in e ? e : { pet: e, skin: this.skin, clips: undefined },
+    );
+    const activeExtras = new Set(extraList.map((e) => e.pet));
+    for (const p of this.extras.keys()) if (!activeExtras.has(p)) this.extras.delete(p);
+    this.extraFrames.clear();
 
     const fast = Math.hypot(pet.vel.x, pet.vel.y) > T.trailSpeed;
     if (T.trail && fast && (pet.mode === 'air' || pet.mode === 'roll')) this.pushGhost(frame);
@@ -157,7 +182,7 @@ export class Renderer {
       (T.particles && particles.list.length > 0) ||
       showStars ||
       showThink ||
-      extras.length > 0 ||
+      extraList.length > 0 ||
       pet.emote !== null ||
       pet.beamEnd !== null ||
       T.showHitbox ||
@@ -182,34 +207,44 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
     // 激光压在宠物下面：杖尖的星星盖住光束的起点
-    if (pet.beamEnd) this.drawBeam(pet, frame);
+    if (pet.beamEnd) this.drawBeam(pet, frame, this.skin);
     this.blit(this.sprite, frame.ox, frame.oy, frame.w, frame.h, frame.up);
-    for (const p of extras) {
-      let t = this.extras.get(p);
-      if (!t) this.extras.set(p, (t = makeTarget()));
-      const f = this.rasterize(p, p.tuning, t);
+    const drawnExtras: { pet: Pet; skin: Skin; frame: SpriteFrame }[] = [];
+    for (const e of extraList) {
+      let t = this.extras.get(e.pet);
+      if (!t) this.extras.set(e.pet, (t = makeTarget()));
+      const f = this.rasterize(e.pet, e.skin, e.pet.tuning, t, e.clips);
+      this.extraFrames.set(e.pet, f);
+      if (e.pet.beamEnd) this.drawBeam(e.pet, f, e.skin);
       this.blit(t.canvas, f.ox, f.oy, f.w, f.h, f.up);
+      drawnExtras.push({ pet: e.pet, skin: e.skin, frame: f });
     }
 
     if (T.particles) this.drawParticles(particles, frame.fx);
-    if (showStars) this.drawStars(pet, frame);
+    if (showStars) this.drawStars(pet, frame, this.skin);
     if (pet.emote) this.drawEmote(pet, frame);
     if (showThink) this.drawThink(pet, frame);
+    for (const e of drawnExtras) {
+      if (e.pet.dizzy > 0.3 && e.pet.mode !== 'air' && e.pet.mode !== 'held') this.drawStars(e.pet, e.frame, e.skin);
+      if (e.pet.emote) this.drawEmote(e.pet, e.frame);
+      if (e.pet.agentMood === 'thinking' && e.pet.emote === null && (e.pet.mode === 'idle' || e.pet.mode === 'walk')) {
+        this.drawThink(e.pet, e.frame);
+      }
+    }
     if (T.showHitbox || T.showVelocity) this.drawDebug(pet, T);
   }
 
   // ---------- 精灵栅格化 ----------
 
-  private rasterize(pet: Pet, T: Tuning, target: Target): SpriteFrame {
-    const clip = pet.mode === 'clip' && pet.clip !== null ? this.clips.get(pet.clip) : undefined;
-    if (clip) return this.drawClip(pet, T, target, clip);
-    const pose = computePose(pet, this.skin);
+  private rasterize(pet: Pet, skin: Skin, T: Tuning, target: Target, clips?: Map<string, Clip>): SpriteFrame {
+    const clip = pet.mode === 'clip' && pet.clip !== null ? clips?.get(pet.clip) : undefined;
+    if (clip) return this.drawClip(pet, skin, T, target, clip);
+    const pose = computePose(pet, skin);
     if (pose.motion) {
-      const frame = this.drawMotion(pet, T, target, pose);
+      const frame = this.drawMotion(pet, skin, T, target, pose);
       if (frame) return frame;
     }
-    if (!this.skin.pixelArt) return this.drawSmooth(pet, T, target, pose);
-    const skin = this.skin;
+    if (!skin.pixelArt) return this.drawSmooth(pet, skin, T, target, pose);
     const dpr = this.dpr;
     const up = spritePixel(T, dpr);
     const unitCss = cellSize(T, dpr);
@@ -223,10 +258,15 @@ export class Renderer {
     const ay = Math.round(anchor.y);
 
     const [gw, gh] = skin.grid;
-    // 躯干变换（以身体底边中点为锚缩放再平移），坐标都换成以网格中心为原点
+    const localDir: 1 | -1 = pet.side === 'right' || pet.side === 'ceiling' ? (-pet.dir as 1 | -1) : pet.dir;
+    const mirrorSkin = skin.facing !== undefined && localDir !== skin.facing;
+    // 躯干变换（浮空星体与滚动六花结以几何中心为锚自转；常规有脚生物以身体底边中点为锚）
     const t = pose.torso;
-    const tax = skin.torsoAnchor.x - gw / 2;
-    const tay = skin.torsoAnchor.y - gh / 2;
+    const tc = Math.cos(t.rot);
+    const tsn = Math.sin(t.rot);
+    const centerAnchor = !!(skin.floatWalk || skin.rollWalk);
+    const tax = centerAnchor ? 0 : (mirrorSkin ? gw - skin.torsoAnchor.x : skin.torsoAnchor.x) - gw / 2;
+    const tay = centerAnchor ? 0 : skin.torsoAnchor.y - gh / 2;
     // 部件在前，道具在后（画在最上面）
     const np = skin.parts.length;
     const n = np + pose.props.length;
@@ -235,6 +275,7 @@ export class Renderer {
     /** 每项：绕关节旋转的 cos、sin 和关节位置 */
     const joints = new Float64Array(n * 4);
     const torsoed = new Uint8Array(n);
+    const mirrored = new Uint8Array(n);
     const colors = new Uint32Array(n);
     const bitmaps: ({ w: number; h: number; data: Uint32Array } | null)[] = new Array(n).fill(null);
     let minX = Infinity;
@@ -253,6 +294,12 @@ export class Renderer {
         followTorso = part.role !== 'leg' && !part.anchored;
         colors[i] = part.rgba;
         pivot = part.pivot;
+        if (mirrorSkin) {
+          x = gw - (x + w);
+          if (pivot) pivot = [gw - pivot[0], pivot[1]];
+          pp.rot = -pp.rot;
+          mirrored[i] = 1;
+        }
         const bm = part.bitmap;
         if (bm) {
           // 有这个表情的图就用表情图；没有的话眯眼、眨眼时换闭眼图。换了图都不再压扁
@@ -287,9 +334,12 @@ export class Renderer {
         let px = pvx + c * (qx - pvx) - sn * (qy - pvy);
         let py = pvy + sn * (qx - pvx) + c * (qy - pvy);
         if (followTorso) {
-          px = tax + (px - tax) * t.sx + t.dx;
-          py = tay + (py - tay) * t.sy + t.dy;
+          const sx = (px - tax) * t.sx;
+          const sy = (py - tay) * t.sy;
+          px = tax + tc * sx - tsn * sy + t.dx;
+          py = tay + tsn * sx + tc * sy + t.dy;
         }
+        if (pose.clipFloor && py > gh / 2) py = gh / 2;
         const p = apply(m, px, py);
         if (p.x < minX) minX = p.x;
         if (p.y < minY) minY = p.y;
@@ -322,9 +372,12 @@ export class Renderer {
         const px = ox + (i + 0.5) * up;
         const lx = inv.a * px + inv.c * py + inv.e;
         const ly = inv.b * px + inv.d * py + inv.f;
+        if (pose.clipFloor && ly > gh / 2) continue;
         // 撤掉躯干变换后的坐标：跟躯干走的部件都在这个坐标系里比
-        const tx = tax + (lx - t.dx - tax) / t.sx;
-        const ty = tay + (ly - t.dy - tay) / t.sy;
+        const dlx = lx - t.dx - tax;
+        const dly = ly - t.dy - tay;
+        const tx = tax + (tc * dlx + tsn * dly) / t.sx;
+        const ty = tay + (-tsn * dlx + tc * dly) / t.sy;
         let color = 0;
         for (let k = n - 1; k >= 0 && !color; k--) {
           const b = k * 4;
@@ -345,8 +398,9 @@ export class Renderer {
             color = colors[k];
             continue;
           }
-          // 像素图：透明的地方露出下面的部件
-          const u = Math.min(bm.w - 1, Math.floor(((qx - rects[b]) / (rects[b + 2] - rects[b])) * bm.w));
+          // 像素图：透明的地方露出下面的部件（侧视镜像时横向反转采样）
+          const u0 = Math.min(bm.w - 1, Math.floor(((qx - rects[b]) / (rects[b + 2] - rects[b])) * bm.w));
+          const u = mirrored[k] ? bm.w - 1 - u0 : u0;
           const v = Math.min(bm.h - 1, Math.floor(((qy - rects[b + 1]) / (rects[b + 3] - rects[b + 1])) * bm.h));
           color = bm.data[v * bm.w + u];
         }
@@ -370,8 +424,7 @@ export class Renderer {
   }
 
   /** 平滑画风：画进精灵画布，1 个精灵像素 = 1 个设备像素 */
-  private drawSmooth(pet: Pet, T: Tuning, target: Target, pose: Pose): SpriteFrame {
-    const skin = this.skin;
+  private drawSmooth(pet: Pet, skin: Skin, T: Tuning, target: Target, pose: Pose): SpriteFrame {
     const dpr = this.dpr;
     const unit = cellSize(T, dpr, false);
     const m = mul(scale(dpr), bodyTransform(pet, unit, skin.category));
@@ -399,7 +452,7 @@ export class Renderer {
         if (p.x > maxX) maxX = p.x;
         if (p.y > maxY) maxY = p.y;
       }
-      for (const v of [it.cx, it.cy, it.hw, it.hh, it.rot, it.rgba]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
+      for (const v of [it.cx, it.cy, it.hw, it.hh, it.rot, it.rgba, it.closed ? 1 : 0]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
     }
     for (const v of [m.a, m.b, m.c, m.d, m.e, m.f]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
 
@@ -422,8 +475,7 @@ export class Renderer {
   }
 
   /** 拟人动作图集跟随真实的抛掷、自转、贴墙、碰撞回弹，不是独立播放的装饰。 */
-  private drawMotion(pet: Pet, T: Tuning, target: Target, pose: Pose): SpriteFrame | null {
-    const skin = this.skin;
+  private drawMotion(pet: Pet, skin: Skin, T: Tuning, target: Target, pose: Pose): SpriteFrame | null {
     if (!pose.motion) return null;
     const name = motionForSide(skin, pose.motion, pet.side, pet.dir);
     const motion = skin.motions?.[name];
@@ -433,7 +485,7 @@ export class Renderer {
     const unit = cellSize(T, this.dpr, skin.pixelArt);
     const m = mul(scale(this.dpr), bodyTransform(pet, unit, skin.category));
     const speed = pet.side === 'floor' ? pet.tuning.walkSpeed : pet.tuning.climbSpeed;
-    const locomotion = pose.motion === 'walk';
+    const locomotion = pose.motion === 'walk' || pose.motion === 'carry';
     const speedScale = pet.mode === 'peek' ? 0.6 : 1;
     const rate = (motion.fps ?? 2) * (locomotion ? speed * speedScale / 40 : 1);
     const time = pose.motionTime ?? pet.modeTime;
@@ -480,7 +532,7 @@ export class Renderer {
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
     g.setTransform(m.a, m.b, m.c, m.d, m.e - ox, m.f - oy);
     if (mirror) g.scale(-1, 1);
-    g.imageSmoothingEnabled = false;
+    g.imageSmoothingEnabled = skin.smoothSampling ?? false;
     g.drawImage(frame.image, frame.box.x, frame.box.y, frame.box.w, frame.box.h, x, y, w, h);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const props = layoutItems(skin, pose).filter((i) => !i.part);
@@ -496,10 +548,10 @@ export class Renderer {
    * 播片：GIF 的一格 = 2 个精灵像素（clawd-400 的 Clawd 脚宽 16 格，和我们的 Clawd 差不多宽），
    * 脚底贴着宠物脚下的地面、左右居中。只在地上播，所以不管旋转和压扁。
    */
-  private drawClip(pet: Pet, T: Tuning, target: Target, clip: Clip): SpriteFrame {
+  private drawClip(pet: Pet, skin: Skin, T: Tuning, target: Target, clip: Clip): SpriteFrame {
     const dpr = this.dpr;
     const f = clipFrame(clip, pet.modeTime);
-    const up = Math.max(1, Math.round((cellSize(T, dpr, this.skin.pixelArt) * dpr * 2) / 3));
+    const up = Math.max(1, Math.round((cellSize(T, dpr, skin.pixelArt) * dpr * 2) / 3));
     const ox = Math.round((pet.pos.x + pet.visOffset.x) * dpr - (clip.w / 2) * up);
     const oy = Math.round((pet.pos.y + pet.visOffset.y + pet.halfH) * dpr - clip.floor * up);
     if (target.canvas.width < clip.w || target.canvas.height < clip.h) {
@@ -510,7 +562,7 @@ export class Renderer {
     const b = f.box;
     const opaque = b ? { x0: ox + b.x0 * up, y0: oy + b.y0 * up, x1: ox + b.x1 * up, y1: oy + b.y1 * up } : null;
     const hash = Math.imul(clip.frames.indexOf(f) + 1, 2654435761) >>> 0;
-    const m = mul(scale(dpr), bodyTransform(pet, cellSize(T, dpr, this.skin.pixelArt), this.skin.category));
+    const m = mul(scale(dpr), bodyTransform(pet, cellSize(T, dpr, skin.pixelArt), skin.category));
     return { ox, oy, up, w: clip.w, h: clip.h, m, opaque, hash, fx: spritePixel(T, dpr) };
   }
 
@@ -583,8 +635,8 @@ export class Renderer {
     }
   }
 
-  private drawStars(pet: Pet, f: SpriteFrame) {
-    const [gw, gh] = this.skin.grid;
+  private drawStars(pet: Pet, f: SpriteFrame, skin: Skin) {
+    const [gw, gh] = skin.grid;
     const t = pet.t;
     for (let i = 0; i < 3; i++) {
       const a = t * 5 + (i * Math.PI * 2) / 3;
@@ -629,13 +681,13 @@ export class Renderer {
    * 粗细沿着光束一鼓一鼓地往前涌，旁边蹦亮点；杖尖先炸一圈光芒，打中的地方先一大团白光，
    * 之后一圈一圈往外扩的冲击环。都按特效像素一格一格画，斜着射也是像素台阶。
    */
-  private drawBeam(pet: Pet, f: SpriteFrame) {
+  private drawBeam(pet: Pet, f: SpriteFrame, skin: Skin) {
     const end = pet.beamEnd!;
     const d = this.dpr;
     const u = f.fx;
     const ctx = this.ctx;
-    const [gw, gh] = this.skin.grid;
-    const g = wandGeom(this.skin.grid, pet.dir, pet.aim, wandLift(pet.modeTime));
+    const [gw, gh] = skin.grid;
+    const g = wandGeom(skin.grid, pet.dir, pet.aim, wandLift(pet.modeTime));
     const a = apply(f.m, g.tx / 3 - gw / 2, g.ty / 3 - gh / 2);
     const since = pet.modeTime - MAGIC_FIRE;
     const grow = clamp(since / MAGIC_GROW, 0, 1);

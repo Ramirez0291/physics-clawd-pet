@@ -20,6 +20,8 @@ export interface Particle {
   tx?: number;
   ty?: number;
   radius?: number;
+  /** 带地面弹跳的散落物（如 Google 全家桶方块、元素周期表碎片）的地板 y 坐标 */
+  floorY?: number;
 }
 
 // 深浅两种烟尘颜色，浅色桌面和深色桌面上都看得见
@@ -35,6 +37,12 @@ const SMOKE = ['#5b5752', '#7d7770', '#3f3c39'];
 const MAGIC = ['#f15bb5', '#c77dff', '#fff6fb', '#fee440'];
 /** 魔法炸开后飘的紫烟 */
 const MAGIC_SMOKE = ['#6a4c93', '#8e6cc9', '#b79ce6'];
+/** Google 全家桶 / MCP 散落方块配色（Docs蓝、Sheets绿、Slides黄、Gmail红、Calendar青、AI紫） */
+const WORKSPACE_TILES = ['#4285f4', '#34a853', '#fbbc05', '#ea4335', '#24c1e0', '#a142f4'];
+/** 元素周期表色块（碱金属粉、碱土橙、过渡金属青蓝、碳族翠绿、稀有气体紫） */
+const ELEMENT_TILES = ['#ff6b8a', '#ffa94d', '#4dabf7', '#38d9a9', '#b197fc', '#ffe066'];
+/** 小蓝鲸喷泉水珠配色 */
+const WATER_DROPS = ['#5899ff', '#8fc6ff', '#d6ecff', '#ffffff'];
 
 const DUST_COUNT: Record<ImpactTier, number> = {
   soft: 3,
@@ -71,6 +79,56 @@ export class ParticleSystem {
     else if (ev.type === 'magic') this.magic(ev.x, ev.y);
     else if (ev.type === 'charge') this.charge(ev.x, ev.y);
     else if (ev.type === 'boom') this.boom(ev.x, ev.y, ev.big);
+    else if (ev.type === 'mcp') this.scatterTiles(ev.x, ev.y, ev.floorY, WORKSPACE_TILES, 5);
+    else if (ev.type === 'elements') this.scatterTiles(ev.x, ev.y, ev.floorY, ELEMENT_TILES, 16);
+    else if (ev.type === 'spout') this.spout(ev.x, ev.y, ev.floorY);
+  }
+
+  /** Google 全家桶撒一地 / 元素周期表炸裂：彩色像素小图标块带重力在地板上真实弹跳滑行 */
+  private scatterTiles(x: number, y: number, floorY: number, palette: string[], count: number) {
+    const r = this.rng;
+    for (let i = 0; i < count; i++) {
+      const side = (i % 2 === 0 ? 1 : -1) * rand(0.25, 1, r);
+      const vx = side * rand(120, 460, r);
+      const vy = -rand(220, 620, r);
+      const life = rand(1.3, 2.2, r);
+      this.push({
+        kind: 'confetti',
+        x: x + rand(-8, 8, r),
+        y: y + rand(-6, 6, r),
+        vx,
+        vy,
+        life,
+        maxLife: life,
+        size: r() < 0.5 ? 2 : 1.5,
+        color: palette[Math.floor(r() * palette.length)],
+        drag: 0.7,
+        gravity: 1950,
+        floorY,
+      });
+    }
+  }
+
+  /** 小蓝鲸头顶喷泉：双弧形水柱往上喷起再散落 */
+  private spout(x: number, y: number, floorY: number) {
+    const r = this.rng;
+    for (const dir of [-1, 1]) {
+      const life = rand(0.65, 1.05, r);
+      this.push({
+        kind: 'debris',
+        x: x + dir * 2,
+        y,
+        vx: dir * rand(55, 165, r),
+        vy: -rand(420, 640, r),
+        life,
+        maxLife: life,
+        size: r() < 0.4 ? 1.5 : 1,
+        color: WATER_DROPS[Math.floor(r() * WATER_DROPS.length)],
+        drag: 0.8,
+        gravity: 1700,
+        floorY,
+      });
+    }
   }
 
   /** 庆祝：一把彩纸沿法线方向往外喷，慢悠悠飘下来 */
@@ -438,6 +496,12 @@ export class ParticleSystem {
       p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.floorY !== undefined && p.y >= p.floorY && p.vy > 0) {
+        p.y = p.floorY;
+        p.vy = -p.vy * 0.52;
+        p.vx *= 0.82;
+        if (Math.abs(p.vy) < 45) p.vy = 0;
+      }
       out.push(p);
     }
     this.list = out;

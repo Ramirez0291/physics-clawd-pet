@@ -56,20 +56,54 @@ describe('拟人贴图沿面朝向', () => {
 });
 
 describe('伸懒腰动作序列', () => {
-  it('起手、抬手、伸展、收手只播放一次，末尾不会重新跳回起手', () => {
+  it.each(['miss-claude', 'gemini', 'codex'])('%s 的中间帧保留伸懒腰的关键帧时点和收尾', (id) => {
     const pet = make(); pet.cue('stretch');
-    const motion = skin.motions!.stretch!;
-    expect(motion.frames).toHaveLength(4);
-    expect(motion.src).toContain('stretch');
+    const motion = findSkin(id).motions!.stretch!;
+    const stride = motion.samplesPerFrame!;
+    expect(stride).toBeGreaterThan(1);
+    expect(motion.frames).toHaveLength(3 * stride + 1);
+    expect(motion.frames[1].src).toContain('inbetweens.webp');
     const frames = [0, 0.81, 1.61, 2.41, 3.19, 8].map((t) => {
       pet.modeTime = t;
       return motionFrameIndex(motion, pet);
     });
-    expect(frames).toEqual([0, 1, 2, 3, 3, 3]);
+    expect(frames).toEqual([0, stride, 2 * stride, 3 * stride, 3 * stride, 3 * stride]);
   });
 
-  it('行走动作仍连续循环', () => {
+  it.each(['miss-claude', 'gemini', 'codex'])('%s 走路连续循环，补帧保留原步频', (id) => {
+    const motion = findSkin(id).motions!.walk!;
     const pet = make(); pet.mode = 'walk'; pet.modeTime = 0.5;
-    expect(motionFrameIndex(walk, pet)).toBe(0);
+    const stride = motion.samplesPerFrame!;
+    const interval = 1 / motion.fps!;
+    expect(motion.frames).toHaveLength(4 * stride);
+    pet.modeTime = interval * 0.49;
+    expect(motionFrameIndex(motion, pet)).toBeGreaterThan(0);
+    expect(motionFrameIndex(motion, pet)).toBeLessThan(stride);
+    pet.modeTime = interval * 4.01;
+    expect(motionFrameIndex(motion, pet)).toBe(0);
+  });
+});
+
+describe('表情和桌面动作按原画逐帧播放', () => {
+  it.each(['codex', 'gemini', 'miss-claude'])('%s 的桌面动作不走自动补帧', (id) => {
+    const { motions } = findSkin(id);
+    for (const action of ['read', 'write', 'think', 'laptop', 'love', 'celebrate'] as const) {
+      const motion = motions?.[action];
+      if (!motion) continue;
+      expect(motion.samplesPerFrame).toBeUndefined();
+      expect(motion.frames.every(frame => !(frame.src ?? motion.src).includes('inbetweens.webp'))).toBe(true);
+    }
+  });
+
+  it.each([
+    ['codex', 'read', 'read-turn.png', 24],
+    ['gemini', 'write', 'write-cycle.png', 12],
+  ] as const)('%s 的 %s 直接播放八张整帧，停顿也在播放序列里', (id, action, src, frameCount) => {
+    const motion = findSkin(id).motions![action]!;
+    expect(motion.src).toContain(src);
+    expect(motion.fps).toBe(10);
+    expect(motion.frames).toHaveLength(frameCount);
+    expect(new Set(motion.frames.map(frame => frame.crop.join(','))).size).toBe(8);
+    expect(motionFrameIndex(motion, { ...make(), modeTime: frameCount / 10 })).toBe(0);
   });
 });

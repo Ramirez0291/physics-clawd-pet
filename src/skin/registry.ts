@@ -7,7 +7,7 @@ export const DEFAULT_SKIN = 'clawd';
 
 const defs = import.meta.glob<SkinDef>('../../skins/*/skin.json', { eager: true, import: 'default' });
 const clipUrls = import.meta.glob<string>('../../skins/*/clips/*.gif', { eager: true, query: '?url', import: 'default' });
-const imageUrls = import.meta.glob<string>('../../skins/*/*.png', { eager: true, query: '?url', import: 'default' });
+const imageUrls = import.meta.glob<string>('../../skins/*/*.{png,webp}', { eager: true, query: '?url', import: 'default' });
 
 function withImages(path: string, def: SkinDef): SkinDef {
   const dir = path.slice(0, path.lastIndexOf('/') + 1);
@@ -23,7 +23,10 @@ function withImages(path: string, def: SkinDef): SkinDef {
   }]));
   return { ...def, motions, parts: def.parts.map((p) => {
     if (!p.image) return p;
-    return { ...p, image: { ...p.image, src: imageUrl(p.image.src) } };
+    return {
+      ...p, image: { ...p.image, src: imageUrl(p.image.src) },
+      ...(p.closedImage ? { closedImage: { ...p.closedImage, src: imageUrl(p.closedImage.src) } } : {}),
+    };
   }) };
 }
 

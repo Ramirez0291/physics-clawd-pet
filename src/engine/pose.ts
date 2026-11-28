@@ -5,9 +5,13 @@ import { type Expression, type Skin, type MotionName, type SkinCategory, parseHe
 import { adaptHumanoidPose } from './humanoid';
 import { type Affine, type Vec2, clamp, mul, rotate, scale, squashAlong, translate } from './math';
 import {
+  ALCHEMY_THROW,
+  BANANA_BITES,
   CHIME_GAP,
   CHIME_LEAD,
   COIN_BITES,
+  DIVE_BREACH,
+  DIVE_PLUNGE,
   KNOCK_BEATS,
   MAGIC_DRAW,
   MAGIC_FIRE,
@@ -17,6 +21,7 @@ import {
   MAGIC_THRUST,
   NORMAL,
   type Pet,
+  PONDER_DING,
   STOCK_LEN,
   STRETCH_RELEASE,
   SWEEP_STROKE,
@@ -56,9 +61,13 @@ export interface Pose {
   props: Prop[];
   /** 现在该是什么表情（有表情图的皮肤才看得出来） */
   face: Expression;
+  /** 完整立绘的待机眼睑，跟随原来的待机姿态。 */
+  blink?: boolean;
   /** 拟人类可用原画动作代替部件拼接；仍受同一套物理变换控制。 */
   motion?: MotionName;
   motionTime?: number;
+  /** 钻地动作时把接触面以下的像素裁掉（在窗口标题栏上也不会穿帮漏到窗口里） */
+  clipFloor?: boolean;
 }
 
 const ident = (): PartPose => ({ dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 });
@@ -567,6 +576,581 @@ function blushProps(skin: Skin, out: Prop[]) {
   }
 }
 
+// ---------- 像素四神兽 & 多宠剧场精修道具 ----------
+
+// 剥开一半的 Nano Banana 大香蕉（13×14 单道具像素精度，带深棕轮廓、白嫩蕉肉与两侧翻开的黄蕉皮）
+const PEELED_BANANA = [
+  '.....KKK.....',
+  '.....KSK.....',
+  '....KYYYK....',
+  '....KCCCY....',
+  '...KKCCCKK...',
+  '..KYYCCCKYK..',
+  '.KYYKCCCKYYK.',
+  'KYYK.KCK.KYYK',
+  'KYK..KYYK.KYK',
+  '.K..KYYYYK.K.',
+  '...KYYYYYK...',
+  '..KYYYYYK....',
+  '..KYYYYK.....',
+  '...KKKK......',
+];
+// 吃完后掉在地板上的经典三瓣香蕉皮
+const BANANA_PEEL_FLOOR = [
+  '....KKK......',
+  '...KYYYK.....',
+  '..KYYYYYK....',
+  '.KYYKKKYYK...',
+  'KYYK...KYYKK.',
+  'KKK.....KYYYK',
+  '.........KKKK',
+];
+const BANANA_PAL: Record<string, number> = {
+  K: parseHex('#3b2507'),
+  S: parseHex('#7cb342'),
+  Y: parseHex('#ffd60a'),
+  C: parseHex('#fffbeb'),
+};
+
+function bananaProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const tm = pet.modeTime;
+  const [gw, gh] = skin.grid;
+  if (pet.bites >= 2) {
+    // 吃完把香蕉皮往脚边地上一丢！
+    const dropK = smoothstep((tm - BANANA_BITES[1]) / 0.25);
+    const px0 = Math.round((gw / 2 + pet.dir * (4 + dropK * 5)) * 3);
+    const py0 = Math.round((gh * 3 - 7) * dropK + (gh * 1.5) * (1 - dropK));
+    BANANA_PEEL_FLOOR.forEach((row, r) =>
+      [...row].forEach((ch, c) => {
+        if (ch === '.') return;
+        out.push({ x: (px0 + c) * PX, y: (py0 + r) * PX, w: PX, h: PX, rgba: BANANA_PAL[ch] });
+      }),
+    );
+    return;
+  }
+  const headY = skin.bodyBox.y - (skin.floatWalk ? 5.2 : 3.6);
+  const eatY = skin.eyeBox ? skin.eyeBox.y + skin.eyeBox.h + 1.2 : skin.floatWalk ? gh * 0.35 : gh * 0.45;
+  const cy = tm < 1.45 ? headY + Math.sin(tm * 9) * 0.3 : headY + (eatY - headY) * smoothstep((tm - 1.45) / 0.3);
+  const x0 = Math.round(gw * 1.5) - 6;
+  const y0 = Math.round(cy * 3) - 7;
+  PEELED_BANANA.forEach((row, r) => {
+    // 第一口咬掉上半截白嫩蕉肉
+    if (pet.bites === 1 && r < 6 && row.includes('C')) return;
+    [...row].forEach((ch, c) => {
+      if (ch === '.') return;
+      out.push({ x: (x0 + c) * PX, y: (y0 + r) * PX, w: PX, h: PX, rgba: BANANA_PAL[ch] });
+    });
+  });
+  if (tm < 1.45 && Math.floor(tm * 8) % 2 === 0) {
+    out.push({ x: (x0 + 13) * PX, y: (y0 + 1) * PX, w: 2 * PX, h: PX, rgba: C.spark });
+    out.push({ x: (x0 - 2) * PX, y: (y0 + 3) * PX, w: PX, h: 2 * PX, rgba: C.spark });
+  }
+}
+
+const PT_COLORS = [
+  parseHex('#ff6b8a'),
+  parseHex('#ffa94d'),
+  parseHex('#4dabf7'),
+  parseHex('#38d9a9'),
+  parseHex('#ffe066'),
+  parseHex('#b197fc'),
+];
+
+function alchemyProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const tm = pet.modeTime;
+  const [gw, gh] = skin.grid;
+  const baseCx = (gw / 2 + pet.dir * (gw / 2 + 4.2)) * 3;
+  const baseCy = (gh * 0.38) * 3;
+  const floorPx = gh * 3;
+
+  if (tm < 2.05) {
+    // 6号元素 Carbon 碳原子：完整双交叉椭圆虚线轨道 + 发光碳核 + 6 颗高速运转电子
+    const orbitCol = parseHex('#8ab4f8');
+    for (const tilt of [-0.66, 0.66]) {
+      for (let s = 0; s < 20; s += 2) {
+        const a = (s / 20) * Math.PI * 2;
+        const ox = Math.cos(a) * 11;
+        const oy = Math.sin(a) * 4.4;
+        const rx = baseCx + ox * Math.cos(tilt) - oy * Math.sin(tilt);
+        const ry = baseCy + ox * Math.sin(tilt) + oy * Math.cos(tilt);
+        out.push({ x: Math.round(rx) * PX, y: Math.round(ry) * PX, w: PX, h: PX, rgba: orbitCol });
+      }
+    }
+    // 原子核（外圈深边 + 金粉双色质子中子簇）
+    out.push({ x: (baseCx - 3) * PX, y: (baseCy - 3) * PX, w: 6 * PX, h: 6 * PX, rgba: C.ink });
+    out.push({ x: (baseCx - 2) * PX, y: (baseCy - 2) * PX, w: 4 * PX, h: 4 * PX, rgba: parseHex('#fbbc05') });
+    out.push({ x: (baseCx - 1) * PX, y: (baseCy - 1) * PX, w: 2 * PX, h: 2 * PX, rgba: parseHex('#ea4335') });
+    const eCols = [parseHex('#4285f4'), parseHex('#34a853'), parseHex('#fbbc05')];
+    for (let k = 0; k < 6; k++) {
+      const ang = tm * 9.2 + (k * Math.PI) / 3;
+      const tilt = (k % 2 === 0 ? 1 : -1) * 0.66;
+      const ox = Math.cos(ang) * 11;
+      const oy = Math.sin(ang) * 4.4;
+      const rx = baseCx + ox * Math.cos(tilt) - oy * Math.sin(tilt);
+      const ry = baseCy + ox * Math.sin(tilt) + oy * Math.cos(tilt);
+      out.push({ x: Math.round(rx - 1) * PX, y: Math.round(ry - 1) * PX, w: 2 * PX, h: 2 * PX, rgba: eCols[k % 3] });
+    }
+    return;
+  }
+
+  // 2.05s..3.9s：展开带镧系/锕系下岛的标准元素周期表，并在 2.8s 沿真实抛物线甩出去砸在地上弹跳！
+  let cx = baseCx;
+  let cy = baseCy;
+  if (tm > ALCHEMY_THROW) {
+    const dt = tm - ALCHEMY_THROW;
+    cx = baseCx + pet.dir * dt * 52;
+    const rawY = baseCy - 18 * dt + 95 * dt * dt;
+    const maxCenterY = floorPx - 9;
+    if (rawY > maxCenterY) {
+      const over = dt - 0.52;
+      cy = maxCenterY - Math.max(0, Math.abs(Math.sin(over * 9)) * 7 * Math.exp(-over * 3));
+    } else {
+      cy = rawY;
+    }
+  }
+  const w = 30;
+  const h = 19;
+  const x0 = Math.round(cx - w / 2);
+  const y0 = Math.round(cy - h / 2);
+  out.push({ x: (x0 - 1) * PX, y: (y0 - 1) * PX, w: (w + 2) * PX, h: (h + 2) * PX, rgba: C.ink });
+  out.push({ x: x0 * PX, y: y0 * PX, w: w * PX, h: h * PX, rgba: C.paper });
+  // 主表 4 行 × 9 列（保留 H/He 塔尖凹槽与 s/d/p 分区，高亮第 6 号元素 Carbon！）
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (r === 0 && c > 0 && c < 8) continue;
+      if (r === 1 && c > 1 && c < 5) continue;
+      const isCarbon = r === 1 && c === 5;
+      const col = isCarbon ? parseHex('#111318') : PT_COLORS[(c + r * 2) % PT_COLORS.length];
+      out.push({ x: (x0 + 2 + c * 3) * PX, y: (y0 + 2 + r * 3) * PX, w: 2 * PX, h: 2 * PX, rgba: col });
+    }
+  }
+  // 底部独立分离的镧系/锕系 f 区长条（一眼认出是元素周期表的灵魂特征！）
+  for (let c = 2; c < 8; c++) {
+    out.push({ x: (x0 + 2 + c * 3) * PX, y: (y0 + 15) * PX, w: 2 * PX, h: 2 * PX, rgba: parseHex('#38d9a9') });
+  }
+}
+
+function scrollProps(pet: Pet, skin: Skin, open: number, out: Prop[]) {
+  if (open <= 0.05) return;
+  const [gw, gh] = skin.grid;
+  const d = pet.dir;
+  const progress = clamp((pet.modeTime - 0.2) / 2.3, 0.14, 1) * open;
+  const len = Math.max(12, Math.round(84 * progress));
+  const floorPx = gh * 3;
+  const y0 = floorPx - 9;
+  const anchorX = d > 0 ? gw * 3 + 1 : -1;
+  const startX = d > 0 ? anchorX : anchorX - len;
+
+  const border = parseHex('#5c4018');
+  const cream = parseHex('#fff8e6');
+  const parch = parseHex('#edd7a4');
+  const rod = parseHex('#e09f24');
+  const knob = parseHex('#b86f0f');
+  const laser = parseHex('#4285f4');
+
+  // 近身处手持的立式金轴卷筒 + 垂落到地面的 S 型纸带
+  const nearX = d > 0 ? anchorX - 3 : anchorX;
+  out.push({ x: nearX * PX, y: (y0 - 8) * PX, w: 4 * PX, h: 10 * PX, rgba: rod });
+  out.push({ x: (nearX + 1) * PX, y: (y0 - 10) * PX, w: 2 * PX, h: 2 * PX, rgba: knob });
+  out.push({ x: nearX * PX, y: (y0 - 2) * PX, w: 4 * PX, h: 4 * PX, rgba: parch });
+
+  // 铺满地板的超长羊皮卷地毯（带深棕描边、双行彩色代码/段落与迷你柱状图）
+  out.push({ x: (startX - 1) * PX, y: (y0 - 1) * PX, w: (len + 2) * PX, h: 9 * PX, rgba: border });
+  out.push({ x: startX * PX, y: y0 * PX, w: len * PX, h: 7 * PX, rgba: cream });
+  out.push({ x: startX * PX, y: (y0 + 6) * PX, w: len * PX, h: PX, rgba: parch });
+  for (let x = 4; x < len - 6; x += 6) {
+    const colTop = x % 18 === 4 ? C.red : x % 12 === 4 ? parseHex('#4285f4') : C.ink;
+    out.push({ x: (startX + x) * PX, y: (y0 + 1) * PX, w: 4 * PX, h: PX, rgba: colTop });
+    out.push({ x: (startX + x) * PX, y: (y0 + 3) * PX, w: 3 * PX, h: PX, rgba: C.faint });
+    out.push({ x: (startX + x + 1) * PX, y: (y0 + 5) * PX, w: 3 * PX, h: PX, rgba: parseHex('#34a853') });
+  }
+  // 高速扫过 1M Token 卷轴的蓝色阅读激光束
+  if (len > 20) {
+    const scanPos = Math.floor(((Math.sin(pet.t * 7.5) + 1) / 2) * (len - 10)) + 4;
+    out.push({ x: (startX + scanPos) * PX, y: y0 * PX, w: 2 * PX, h: 7 * PX, rgba: laser });
+  }
+  // 远端滚轴（带上下金轴头）
+  const tipX = d > 0 ? startX + len - 3 : startX - 1;
+  out.push({ x: (tipX + 1) * PX, y: (y0 - 3) * PX, w: 2 * PX, h: 12 * PX, rgba: knob });
+  out.push({ x: tipX * PX, y: (y0 - 1) * PX, w: 4 * PX, h: 9 * PX, rgba: border });
+  out.push({ x: (tipX + 1) * PX, y: y0 * PX, w: 2 * PX, h: 7 * PX, rgba: rod });
+}
+
+// 四色正统圆形 Google 'G' 徽标（13×13 像素：上红、左黄、下绿、右横梁蓝，彻底告别微软四宫格！）
+const GOOGLE_G_BADGE = [
+  '....KKKKK....',
+  '..KKRRRRRKK..',
+  '.KRRRRRRRRRK.',
+  '.KYYKKKKKRRK.',
+  'KYYKWWWWKKKK.',
+  'KYYKWWWWWWWW.',
+  'KYYKWWWKKKKKK',
+  'KYYKWWWKBBBBK',
+  'KGGKWWWWWKBBK',
+  '.KGGKKKKKBBK.',
+  '.KGGGGGGGGBK.',
+  '..KKGGGGGBK..',
+  '....KKKKKK...',
+];
+// 6 个一眼可辨的真·Google 全家桶迷你像素图标（Gmail 红M信封、Docs 蓝文档、Sheets 绿表格、Slides 黄幻灯、YouTube 红播放键、Drive 三色三角）
+const WORKSPACE_APP_ICONS: string[][] = [
+  // 0. Gmail (11×8)
+  [
+    '.KKKKKKKKK.',
+    'KRRWWWWWRRK',
+    'KRWRWWWRWRK',
+    'KRWWRWRWWRK',
+    'KRWWWRWWWRK',
+    'KRWWWWWWWWR',
+    'KRWWWWWWWWR',
+    '.KKKKKKKKK.',
+  ],
+  // 1. Google Docs (8×10)
+  [
+    'KKKKKK..',
+    'KBBBBBK.',
+    'KBBBBWWK',
+    'KBBBBBBK',
+    'KBWWWWBK',
+    'KBBBBBBK',
+    'KBWWWWBK',
+    'KBBBBBBK',
+    'KBWWWBK.',
+    'KKKKKKK.',
+  ],
+  // 2. Google Sheets (8×10)
+  [
+    'KKKKKKK.',
+    'KGGGGGGK',
+    'KGWWWWGK',
+    'KGGGGGGK',
+    'KGWGWWGK',
+    'KGGGGGGK',
+    'KGWGWWGK',
+    'KGGGGGGK',
+    'KGWGWWGK',
+    'KKKKKKK.',
+  ],
+  // 3. Google Slides (9×9)
+  [
+    'KKKKKKKKK',
+    'KYYYYYYYK',
+    'KYWWWWWYK',
+    'KYWYYYYWK',
+    'KYWYYYYWK',
+    'KYWWWWWYK',
+    'KYYYYYYYK',
+    'KYYYYYYYK',
+    'KKKKKKKKK',
+  ],
+  // 4. YouTube (11×8)
+  [
+    '.KKKKKKKKK.',
+    'KRRRRRRRRRK',
+    'KRRRWWRRRRK',
+    'KRRRWWWRRRK',
+    'KRRRWWWWRRK',
+    'KRRRWWWRRRK',
+    'KRRRRRRRRRK',
+    '.KKKKKKKKK.',
+  ],
+  // 5. Google Drive 三色三角 (10×8)
+  [
+    '...KKKK...',
+    '..KGGYYK..',
+    '.KGGKKYYK.',
+    '.KGGWWYYK.',
+    'KGGWWWWYYK',
+    'KBBBBBBBBK',
+    '.KBBBBBBK.',
+    '..KKKKKK..',
+  ],
+];
+const GOOGLE_PAL: Record<string, number> = {
+  K: parseHex('#1e222a'),
+  W: parseHex('#ffffff'),
+  R: parseHex('#ea4335'),
+  Y: parseHex('#fbbc05'),
+  G: parseHex('#34a853'),
+  B: parseHex('#4285f4'),
+};
+
+function mcpProps(pet: Pet, skin: Skin, k: number, shaking: boolean, out: Prop[]) {
+  if (k <= 0.05) return;
+  const [gw, gh] = skin.grid;
+  const tm = pet.modeTime;
+  const floorPx = gh * 3;
+  const jitX = shaking ? Math.round(Math.sin(pet.t * 34) * 2.5) : 0;
+  const jitY = shaking ? Math.round(Math.cos(pet.t * 28) * 2) : 0;
+  const gx0 = Math.round(gw * 1.5) - 6 + jitX;
+  const gy0 = Math.round(skin.bodyBox.y * 3) - (skin.floatWalk ? 20 : 16) + Math.round((1 - k) * 8) + jitY;
+
+  // 头顶悬浮抖动的圆形四色 Google 'G' 徽标（不跟躯干自转，保持徽标端正）
+  GOOGLE_G_BADGE.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      if (ch === '.') return;
+      out.push({ x: (gx0 + c) * PX, y: (gy0 + r) * PX, w: PX, h: PX, rgba: GOOGLE_PAL[ch] });
+    }),
+  );
+
+  // 6 个全家桶真应用图标依次喷出，带抛物线重力在地板上真实弹跳并散落一地！
+  const targets = [-36, -22, -9, 12, 26, 40];
+  const fade = tm > 3.25 ? 1 - smoothstep((tm - 3.25) / 0.32) : 1;
+  if (fade <= 0.1) return;
+  WORKSPACE_APP_ICONS.forEach((art, idx) => {
+    const t0 = 0.68 + idx * 0.16;
+    if (tm < t0) return;
+    const dt = tm - t0;
+    const iconH = art.length;
+    const iconW = art[0].length;
+    const startX = gw * 1.5;
+    const startY = gy0 + 8;
+    const reachT = 0.62;
+    const u = Math.min(1, dt / reachT);
+    const curX = Math.round(startX + targets[idx] * (u + Math.max(0, dt - reachT) * 0.18));
+    let curY: number;
+    const groundY = floorPx - iconH;
+    if (dt < reachT) {
+      // 第一段高抛弧线落向地板
+      curY = Math.round(startY + (groundY - startY) * u * u - Math.sin(u * Math.PI) * 14);
+    } else {
+      // 触地后阻尼弹跳三次停稳在地面上
+      const bt = dt - reachT;
+      const bounce = Math.abs(Math.sin(bt * 11)) * 9 * Math.exp(-bt * 3.4);
+      curY = Math.round(groundY - bounce);
+    }
+    art.forEach((row, r) =>
+      [...row].forEach((ch, c) => {
+        if (ch === '.') return;
+        out.push({ x: (curX - Math.floor(iconW / 2) + c) * PX, y: (curY + r) * PX, w: PX, h: PX, rgba: GOOGLE_PAL[ch] });
+      }),
+    );
+  });
+}
+
+function ponderProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw, gh] = skin.grid;
+  const cx = Math.round(gw * 1.5);
+  const cy = Math.round(gh * 1.5) - (skin.floatWalk ? 4 : 0);
+  const topY = Math.round(skin.bodyBox.y * 3) - (skin.floatWalk ? 16 : 12);
+  const cyan = parseHex('#10a37f');
+  const cyanHi = parseHex('#6ff7d4');
+  if (pet.modeTime < PONDER_DING) {
+    // 环绕旋转的翡翠思考光点 + 顶部圆角 ChatGPT 风格读秒胶囊（不跟六花结自转，始终水平稳悬）
+    for (let k = 0; k < 4; k++) {
+      const a = pet.t * 4.2 + (k * Math.PI) / 2;
+      const rx = cx + Math.round(Math.cos(a) * (gw * 1.5 + 4));
+      const ry = cy + Math.round(Math.sin(a) * (gh * 1.5 + 2));
+      out.push({ x: rx * PX, y: ry * PX, w: 2 * PX, h: 2 * PX, rgba: k % 2 ? cyanHi : cyan });
+    }
+    const fill = clamp(pet.modeTime / PONDER_DING, 0, 1);
+    const barW = 24;
+    const x0 = cx - 12;
+    out.push({ x: x0 * PX, y: (topY - 1) * PX, w: barW * PX, h: 8 * PX, rgba: C.ink });
+    out.push({ x: (x0 - 1) * PX, y: topY * PX, w: (barW + 2) * PX, h: 6 * PX, rgba: C.ink });
+    out.push({ x: (x0 + 1) * PX, y: (topY + 1) * PX, w: (barW - 2) * PX, h: 4 * PX, rgba: C.screen });
+    const lit = Math.max(2, Math.round((barW - 2) * fill));
+    out.push({ x: (x0 + 1) * PX, y: (topY + 1) * PX, w: lit * PX, h: 4 * PX, rgba: Math.floor(pet.t * 8) % 2 ? cyanHi : cyan });
+    return;
+  }
+  // 憋完大招：圆形翡翠徽章 + 纯白对勾！
+  const badge = [
+    '...KKKKK...',
+    '.KKCCCCCKK.',
+    'KCCCCCCCWWK',
+    'KCCCCCCWWCK',
+    'KCCWWCWWCCK',
+    'KCCCWWWCCCK',
+    'KCCCCWCCCCK',
+    '.KKCCCCCKK.',
+    '...KKKKK...',
+  ];
+  const pal: Record<string, number> = { K: C.ink, C: cyan, W: parseHex('#ffffff') };
+  const x0 = cx - 5;
+  const y0 = topY - 3 - Math.round(Math.abs(Math.sin((pet.modeTime - PONDER_DING) * 9)) * 2);
+  badge.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      if (ch === '.') return;
+      out.push({ x: (x0 + c) * PX, y: (y0 + r) * PX, w: PX, h: PX, rgba: pal[ch] });
+    }),
+  );
+}
+
+function spoutColumnProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const tm = pet.modeTime;
+  const k = smoothstep(tm / 0.25) * (1 - smoothstep((tm - 2.65) / 0.35));
+  if (k <= 0.08) return;
+  const [gw] = skin.grid;
+  const cx = Math.round(gw * 1.5) - Math.round(pet.dir * 2);
+  const baseY = Math.round(skin.bodyBox.y * 3) + 2;
+  const colH = Math.max(4, Math.round(16 * k + Math.sin(pet.t * 18) * 2));
+  const white = parseHex('#ffffff');
+  const sky = parseHex('#74a9ff');
+  const blue = parseHex('#4f6dfe');
+  // 竖直冲天的双色鲸鱼水柱
+  for (let i = 0; i < colH; i++) {
+    const w = i > colH - 4 ? 4 : 2;
+    out.push({ x: (cx - Math.floor(w / 2)) * PX, y: (baseY - i) * PX, w: w * PX, h: PX, rgba: i % 3 === 0 ? white : sky, torso: true });
+  }
+  // 顶端向两侧翻卷的浪花冠
+  const topY = baseY - colH;
+  for (const dir of [-1, 1]) {
+    out.push({ x: (cx + dir * 2) * PX, y: topY * PX, w: 3 * PX, h: 2 * PX, rgba: white, torso: true });
+    out.push({ x: (cx + dir * 5) * PX, y: (topY + 1) * PX, w: 2 * PX, h: 2 * PX, rgba: sky, torso: true });
+    out.push({ x: (cx + dir * 7) * PX, y: (topY + 3) * PX, w: 2 * PX, h: 2 * PX, rgba: blue, torso: true });
+  }
+}
+
+function pixelReadWriteProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw, gh] = skin.grid;
+  const d = pet.dir;
+  const x0 = Math.round((gw / 2 + d * (gw / 2 + 2.5)) * 3) - 8;
+  const y0 = gh * 3 - 7;
+  // 摊开在身边的小书本
+  out.push({ x: x0 * PX, y: (y0 + 1) * PX, w: 16 * PX, h: 6 * PX, rgba: parseHex('#43322b') });
+  out.push({ x: (x0 + 1) * PX, y: y0 * PX, w: 6 * PX, h: 5 * PX, rgba: C.paper });
+  out.push({ x: (x0 + 9) * PX, y: y0 * PX, w: 6 * PX, h: 5 * PX, rgba: C.paper });
+  out.push({ x: (x0 + 7) * PX, y: y0 * PX, w: 2 * PX, h: 6 * PX, rgba: parseHex('#cba776') });
+  if (pet.mode === 'read') {
+    const flip = Math.sin(pet.modeTime * 3.2);
+    if (flip > 0.2) {
+      const fx = x0 + 8 + Math.round((flip - 0.2) * 5);
+      out.push({ x: fx * PX, y: (y0 - 2) * PX, w: 3 * PX, h: 2 * PX, rgba: parseHex('#fffdf7') });
+    }
+  } else {
+    // 正在沙沙写字的金色小羽毛笔
+    const px = x0 + 9 + Math.round(((pet.modeTime * 5) % 4));
+    const py = y0 - 4 + (Math.floor(pet.modeTime * 12) % 2);
+    out.push({ x: px * PX, y: py * PX, w: 2 * PX, h: 4 * PX, rgba: parseHex('#f5c542') });
+    out.push({ x: px * PX, y: (py + 4) * PX, w: PX, h: PX, rgba: C.ink });
+  }
+}
+
+function thinkBubbleProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw] = skin.grid;
+  const cx = Math.round(gw * 1.5) + pet.dir * 8;
+  const topY = Math.round(skin.bodyBox.y * 3) - (skin.floatWalk ? 17 : 11);
+  // 两颗引导小泡 + 思考云朵 (...)，不随星盘/花结自转翻转
+  out.push({ x: (cx - pet.dir * 4) * PX, y: (topY + 8) * PX, w: 2 * PX, h: 2 * PX, rgba: C.paper });
+  out.push({ x: (cx - pet.dir * 2) * PX, y: (topY + 5) * PX, w: 3 * PX, h: 3 * PX, rgba: C.paper });
+  out.push({ x: (cx - 6) * PX, y: (topY - 3) * PX, w: 13 * PX, h: 8 * PX, rgba: C.ink });
+  out.push({ x: (cx - 5) * PX, y: (topY - 2) * PX, w: 11 * PX, h: 6 * PX, rgba: C.paper });
+  const dots = (Math.floor(pet.t * 3) % 3) + 1;
+  for (let i = 0; i < dots; i++) {
+    out.push({ x: (cx - 3 + i * 3) * PX, y: topY * PX, w: 2 * PX, h: 2 * PX, rgba: C.ink });
+  }
+}
+
+function gossipTeaProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw, gh] = skin.grid;
+  const x0 = Math.round((gw / 2 + pet.dir * 2.4) * 3) - 4;
+  const y0 = Math.round(gh * 0.52 * 3) - (skin.floatWalk ? 4 : 0);
+  out.push({ x: x0 * PX, y: y0 * PX, w: 9 * PX, h: 7 * PX, rgba: C.ink });
+  out.push({ x: (x0 + 1) * PX, y: (y0 + 1) * PX, w: 7 * PX, h: 5 * PX, rgba: C.paper });
+  out.push({ x: (x0 + 3) * PX, y: (y0 + 2) * PX, w: 3 * PX, h: 2 * PX, rgba: parseHex('#c084fc') });
+  if (Math.floor(pet.t * 4) % 2 === 0) {
+    out.push({ x: (x0 + 4) * PX, y: (y0 - 4) * PX, w: PX, h: 3 * PX, rgba: C.paper });
+  }
+}
+
+// 竖直露出地面的 DeepSeek 官方 Logo 同款非对称分叉蓝鲸尾巴（深度求索钻地态专用，无黑边纯正品牌蓝）
+const DIVE_FLUKE_ART = [
+  '..B...............',
+  '.BBB..............',
+  '.BBBB...........B.',
+  '.BBBBBB........BBB',
+  '.BBBBBBB..BBBBBBBB',
+  '..BBBBBBBBBBBBBBB.',
+  '...BBBBBBBBBBBBBB.',
+  '....BBBBBBBBBBBB..',
+  '.....BBBBBBBBBB...',
+  '......BBBBBBBB....',
+  '......BBBBBBB.....',
+  '.......BBBBBB.....',
+  '.......BBBBBB.....',
+  '.......BBBBBB.....',
+  '........BBBBB.....',
+];
+const DIVE_COLORS: Record<string, number> = {
+  B: parseHex('#4f6dfe'),
+};
+
+function diveTailProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw, gh] = skin.grid;
+  const cx = Math.round(gw * 1.5);
+  const floorPx = gh * 3;
+  const wag = Math.sin(pet.t * 11.5);
+  const foamW = 18 + Math.round(Math.abs(wag) * 4);
+  const white = parseHex('#ffffff');
+  const sky = parseHex('#9ec8ff');
+
+  // 逐行弯曲摆动的非对称分叉大鲸尾：越往尾梢摆幅越大，像真鲸鱼倒栽葱钻地狂甩尾巴！
+  const rows = DIVE_FLUKE_ART.length;
+  DIVE_FLUKE_ART.forEach((line, r) => {
+    const heightRatio = 1 - r / rows;
+    const shift = Math.round(wag * heightRatio * heightRatio * 5.5);
+    const y = floorPx - 1 - (rows - r);
+    const x0 = cx - Math.floor(line.length / 2) + shift;
+    [...line].forEach((ch, c) => {
+      if (ch === '.') return;
+      const colIdx = pet.dir < 0 ? line.length - 1 - c : c;
+      out.push({ x: (x0 + colIdx) * PX, y: y * PX, w: PX, h: PX, rgba: DIVE_COLORS[ch] });
+    });
+  });
+
+  // 地面洞口翻涌的蓝白水花泡沫圈 + 从地底不断冒出的深潜气泡
+  out.push({ x: (cx - Math.floor(foamW / 2)) * PX, y: (floorPx - 2) * PX, w: foamW * PX, h: 2 * PX, rgba: sky });
+  out.push({ x: (cx - Math.floor(foamW / 2) + 2) * PX, y: (floorPx - 3) * PX, w: (foamW - 4) * PX, h: 2 * PX, rgba: white });
+  const dropSide = wag >= 0 ? 1 : -1;
+  out.push({ x: (cx + dropSide * 10) * PX, y: (floorPx - 7) * PX, w: 2 * PX, h: 2 * PX, rgba: sky });
+  out.push({ x: (cx - dropSide * 8) * PX, y: (floorPx - 5) * PX, w: PX, h: PX, rgba: white });
+  for (let b = 0; b < 2; b++) {
+    const rise = (pet.t * 14 + b * 7) % 14;
+    const bx = cx + (b === 0 ? -9 : 8) + Math.round(Math.sin(pet.t * 6 + b) * 1.5);
+    const by = Math.round(floorPx - 5 - rise);
+    const sz = b === 0 ? 2 : 1;
+    out.push({ x: bx * PX, y: by * PX, w: sz * PX, h: sz * PX, rgba: b === 0 ? sky : white });
+  }
+}
+
+function diveGemProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw] = skin.grid;
+  const cx = Math.round(gw * 1.5);
+  const bob = Math.round(Math.sin(pet.t * 10) * 1.5);
+  const y0 = Math.round(skin.bodyBox.y * 3) - 13 + bob;
+  // 从地底深处求索捞出来的发光蓝晶宝石！
+  const gem = [
+    '..KKK..',
+    '.KWHWK.',
+    'KWHBBBK',
+    'KHBBBBK',
+    '.KBBBK.',
+    '..KKK..',
+  ];
+  const cols: Record<string, number> = {
+    K: parseHex('#162660'),
+    W: parseHex('#ffffff'),
+    H: parseHex('#84b6ff'),
+    B: parseHex('#4d6bfe'),
+  };
+  gem.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      if (ch === '.') return;
+      out.push({ x: (cx - 3 + c) * PX, y: (y0 + r) * PX, w: PX, h: PX, rgba: cols[ch], torso: true });
+    }),
+  );
+}
+
+function carryProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const [gw, gh] = skin.grid;
+  const x0 = Math.round((gw / 2 + pet.dir * (skin.rollWalk ? 3.2 : 2.4)) * 3) - 6;
+  const bob = Math.round(Math.sin(pet.t * 10));
+  const y0 = Math.round(gh * 0.46 * 3) - (skin.floatWalk ? 4 : 0) + bob;
+  out.push({ x: x0 * PX, y: y0 * PX, w: 12 * PX, h: 10 * PX, rgba: C.ink });
+  out.push({ x: (x0 + 1) * PX, y: (y0 + 1) * PX, w: 10 * PX, h: 8 * PX, rgba: parseHex('#7ea8ff') });
+  out.push({ x: (x0 + 5) * PX, y: (y0 + 1) * PX, w: 2 * PX, h: 8 * PX, rgba: parseHex('#ffd97d') });
+}
+
 export function computePose(pet: Pet, skin: Skin): Pose {
   const t = pet.t;
   const torso = ident();
@@ -578,6 +1162,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
 
   let eyeSquint = blinking(t) ? 0.25 : 1;
   let eyeLookScale = 1;
+  let clipFloor = false;
 
   const each = (fn: (pp: PartPose, part: Skin['parts'][number], i: number) => void) =>
     skin.parts.forEach((part, i) => fn(parts[i], part, i));
@@ -589,8 +1174,29 @@ export function computePose(pet: Pet, skin: Skin): Pose {
 
   switch (pet.mode) {
     case 'idle': {
-      const breath = skin.pixelArt ? (Math.sin(t * 2.4) > 0.55 ? 0.5 : 0) : (1 + Math.sin(t * 2.4)) * 0.18;
-      crouchBy(breath);
+      if (skin.floatWalk) {
+        // 无眼四角星：离地悬浮呼吸；AI 思考时如 Gemini 官方加载动画般丝滑自转脉动！
+        torso.dy = -1.65 + Math.sin(t * 2.8) * 0.45;
+        if (pet.agentMood === 'thinking') {
+          torso.rot = t * 2.7 + Math.sin(t * 5.4) * 0.32;
+          const pulse = 1 + Math.sin(t * 5.4) * 0.08;
+          torso.sx = pulse;
+          torso.sy = pulse;
+        } else {
+          torso.rot = Math.sin(t * 1.8) * 0.07;
+        }
+      } else if (skin.rollWalk) {
+        // 六花结：AI 思考时像精密星盘一样原地匀速旋转
+        if (pet.agentMood === 'thinking') {
+          torso.rot = t * 2.2;
+        } else {
+          const breath = Math.sin(t * 2.4) > 0.55 ? 0.35 : 0;
+          crouchBy(breath);
+        }
+      } else {
+        const breath = skin.pixelArt ? (Math.sin(t * 2.4) > 0.55 ? 0.5 : 0) : (1 + Math.sin(t * 2.4)) * 0.18;
+        crouchBy(breath);
+      }
       if (pet.dizzy > 0) {
         torso.dx = Math.sin(t * 7) * 0.5;
         eyeSquint = 0.5;
@@ -600,6 +1206,42 @@ export function computePose(pet: Pet, skin: Skin): Pose {
     case 'walk': {
       const speed = pet.side === 'floor' ? pet.tuning.walkSpeed : pet.tuning.climbSpeed;
       const phase = (t * speed) / (3 * pet.cell);
+      if (skin.floatWalk) {
+        // 四角星滑空飞行：全程离地悬浮，朝前进方向优雅微倾，身后飘落小星芒微光
+        torso.dy = -1.75 + Math.sin(t * 5.2) * 0.38;
+        torso.rot = pet.dir * 0.17 + Math.sin(t * 5.2) * 0.05;
+        if (Math.floor(t * 8) % 2 === 0) {
+          const gx = Math.round((skin.grid[0] / 2 - pet.dir * (skin.grid[0] / 2 + 1.5)) * 3);
+          const gy = Math.round((skin.grid[1] * 0.42 + Math.sin(t * 9) * 1.2) * 3);
+          props.push({ x: gx * PX, y: gy * PX, w: 2 * PX, h: PX, rgba: C.spark });
+          props.push({ x: gx * PX, y: (gy - 1) * PX, w: PX, h: 3 * PX, rgba: C.spark });
+        }
+        break;
+      }
+      if (skin.rollWalk) {
+        // 六花结无滑动精准滚动：θ = 位移 / 半径，像真正的六瓣齿轮沿窗台与地面滚过去！
+        const along = pet.side === 'floor' || pet.side === 'ceiling' ? pet.pos.x : pet.pos.y;
+        const sign = pet.side === 'ceiling' || pet.side === 'left' ? -1 : 1;
+        torso.rot = (sign * along) / Math.max(8, pet.halfH * 0.94);
+        break;
+      }
+      if (skin.hopWalk) {
+        // 无脚鲸鱼专属：一蹦一跳的果冻弹跳步态！起跳昂头、下落俯冲、落地微扁拍胸鳍
+        const u = (phase * 0.9) % 1;
+        const hop = Math.sin(u * Math.PI);
+        if (hop < 0.22) {
+          crouchBy(0.55 * (1 - hop / 0.22));
+        } else {
+          torso.dy = -2.35 * hop;
+          torso.sy = 1 + 0.08 * hop;
+          torso.sx = 1 - 0.05 * hop;
+          torso.rot = -pet.dir * Math.cos(u * Math.PI) * 0.16;
+        }
+        each((pp, part) => {
+          if (part.role === 'arm') pp.dy = -1.2 * hop;
+        });
+        break;
+      }
       const bob = skin.pixelArt ? (Math.sin(phase * Math.PI * 4) > 0 ? 0.5 : 0) : (1 + Math.sin(phase * Math.PI * 4)) * 0.2;
       torso.dy = -bob;
       each((pp, part) => {
@@ -689,7 +1331,20 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       break;
     }
     case 'petted': {
-      // 被摸头：眯眼、脸红、左右蹭、小手乱挥
+      // 被摸头：四角星浮空转圈脉冲，六花结欢快摇摆，有眼生物眯眼脸红蹭手
+      if (skin.floatWalk) {
+        torso.dy = -2.0 + Math.sin(t * 9) * 0.4;
+        torso.rot = Math.sin(t * 5.5) * 0.48;
+        const beat = 1 + Math.sin(t * 14) * 0.08;
+        torso.sx = beat;
+        torso.sy = beat;
+        break;
+      }
+      if (skin.rollWalk) {
+        torso.dy = -Math.abs(Math.sin(t * 8.5)) * 0.75;
+        torso.rot = Math.sin(t * 8.5) * 0.35;
+        break;
+      }
       torso.dx = Math.sin(t * 7) * 0.5;
       crouchBy(0.5 + 0.25 * Math.sin(t * 14));
       each((pp, part, i) => {
@@ -757,15 +1412,61 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       if (mood > 0.25) eyeSquint = blinking(t) ? 0.25 : 1.25;
       else if (mood < -0.25) eyeSquint = 0.5;
       // 拟人角色的手臂在网格里面，电脑挪过来贴着手臂，不然够不着
+      if (skin.floatWalk) {
+        torso.dy = -1.25 + Math.sin(t * 6) * 0.25;
+        torso.rot = pet.dir * (0.1 + (tap > 0 ? 0.08 : 0));
+      } else if (skin.rollWalk && tap > 0) {
+        torso.rot = pet.dir * 0.08;
+      }
       const hand = skin.parts.find((q) => q.role === 'arm' && q.side === pet.dir && q.pivot);
       const edge = hand ? (pet.dir > 0 ? skin.grid[0] - hand.rect[0] - hand.rect[2] : hand.rect[0]) : 0;
       laptopProps(pet, skin.grid, props, Math.max(0, Math.round(edge * 3) - 2));
+      break;
+    }
+    case 'read':
+    case 'write': {
+      if (skin.category !== 'humanoid') {
+        if (skin.floatWalk) {
+          torso.dy = -1.3 + Math.sin(t * 4) * 0.25;
+          torso.rot = pet.dir * 0.14;
+        } else if (skin.rollWalk && pet.mode === 'write') {
+          torso.rot = Math.sin(t * 10) * 0.08;
+        } else {
+          crouchBy(0.6);
+        }
+        look = { x: pet.dir * 0.7, y: 0.7 };
+        pixelReadWriteProps(pet, skin, props);
+      }
+      break;
+    }
+    case 'think': {
+      if (skin.category !== 'humanoid') {
+        if (skin.floatWalk) {
+          torso.dy = -1.9 + Math.sin(t * 3.5) * 0.35;
+          torso.rot = t * 2.3 + Math.sin(t * 4.6) * 0.28;
+        } else if (skin.rollWalk) {
+          torso.rot = t * 1.9;
+        }
+        look = { x: pet.dir * 0.3, y: -0.6 };
+        thinkBubbleProps(pet, skin, props);
+      }
       break;
     }
     case 'coin': {
       const tm = pet.modeTime;
       const lastBite = pet.bites > 0 ? COIN_BITES[pet.bites - 1] : -Infinity;
       const done = pet.bites >= COIN_BITES.length && tm - lastBite > 0.25;
+      if (skin.floatWalk) {
+        torso.dy = -1.5 + (done ? (Math.sin(t * 9) > 0 ? -0.35 : 0) : Math.sin(t * 6) * 0.25);
+        torso.rot = Math.sin(t * 6) * 0.1;
+      } else if (skin.rollWalk) {
+        if (!done && tm - lastBite < 0.15) {
+          torso.dy = -0.45;
+          torso.rot = pet.dir * 0.12;
+        } else if (done) {
+          torso.rot = Math.sin(t * 9) * 0.14;
+        }
+      }
       each((pp, part) => {
         if (part.role !== 'arm') return;
         if (tm < COIN_S) {
@@ -792,7 +1493,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       } else if (done) {
         eyeSquint = 0.25;
         eyeLookScale = 0;
-        torso.dy = Math.sin(t * 9) > 0 ? -0.33 : 0;
+        if (!skin.floatWalk) torso.dy = Math.sin(t * 9) > 0 ? -0.33 : 0;
         blushProps(skin, props);
       }
       coinProps(pet, skin, props);
@@ -801,21 +1502,39 @@ export function computePose(pet: Pet, skin: Skin): Pose {
     case 'chime': {
       // 一只手把铃铛举过头顶，另一只叉腰；摇一下身子跟着一缩（缩的部分在引擎的果冻弹簧里）
       const raise = smoothstep(pet.modeTime / CHIME_LEAD) * (1 - smoothstep((p - 0.9) / 0.1));
+      const since = pet.bites > 0 ? pet.modeTime - (CHIME_LEAD + (pet.bites - 1) * CHIME_GAP) : 1;
+      if (skin.floatWalk) {
+        torso.dy = -1.55 + (since < 0.15 ? -0.35 : Math.sin(t * 5) * 0.2);
+      } else if (skin.rollWalk && since < 0.15) {
+        torso.rot = (pet.bites % 2 ? 1 : -1) * 0.12;
+      }
       each((pp, part) => {
         if (part.role !== 'arm') return;
         if (part.side === pet.dir) pp.dy = -3 * raise;
         else pp.dy = 0.5 * raise;
       });
       look = { x: pet.dir * 0.4, y: -1 };
-      const since = pet.bites > 0 ? pet.modeTime - (CHIME_LEAD + (pet.bites - 1) * CHIME_GAP) : 1;
       if (since < 0.15) eyeSquint = 0.25;
       bellProps(pet, skin, raise, props);
       break;
     }
     case 'stretch': {
-      // 伸懒腰：慢慢伸长、双手举过头顶、闭眼抖一抖，然后一松劲
+      // 伸懒腰：四角星升空舒展星芒旋转，六花结反向发条盘旋再释放，有手脚生物举手伸长抖一抖
       const tm = pet.modeTime;
       const k = smoothstep(tm / 0.8) * (1 - smoothstep((tm - STRETCH_RELEASE) / 0.25));
+      if (skin.floatWalk) {
+        torso.dy = -1.6 - 1.2 * k;
+        torso.rot = k * Math.PI * 0.5 + (tm > 0.8 && tm < STRETCH_RELEASE ? Math.sin(t * 30) * 0.08 : 0);
+        torso.sx = 1 + 0.14 * k;
+        torso.sy = 1 + 0.14 * k;
+        break;
+      }
+      if (skin.rollWalk) {
+        torso.rot = -pet.dir * k * Math.PI * 1.5;
+        torso.sy = 1 + 0.12 * k;
+        torso.sx = 1 - 0.06 * k;
+        break;
+      }
       torso.sy = 1 + 0.18 * k;
       torso.sx = 1 - 0.06 * k;
       if (tm > 0.8 && tm < STRETCH_RELEASE) torso.dx = Math.sin(t * 30) * 0.15;
@@ -832,10 +1551,15 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       break;
     }
     case 'zap': {
-      // 被电：全身绷直乱颤，手脚炸开，眼睛一闪一闪
+      // 被电：全身绷直乱颤，手脚炸开，眼睛一闪一闪；星盘与六花结高频静电抽搐缩放
       const flick = Math.floor(t * 30) % 2;
       torso.dx = flick ? 0.6 : -0.6;
       torso.sy = 1.06;
+      if (skin.floatWalk) torso.dy = -1.6 + (flick ? -0.35 : 0.35);
+      if (skin.floatWalk || skin.rollWalk) {
+        torso.rot = (flick ? 1 : -1) * 0.26;
+        torso.sx = flick ? 1.1 : 0.94;
+      }
       each((pp, part, i) => {
         if (part.role === 'arm') {
           pp.dx = part.side * 1.2;
@@ -851,13 +1575,22 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       break;
     }
     case 'knock': {
-      // 跺脚：两手举着往下砸，每一脚之前抬一只脚
+      // 跺脚：两手举着往下砸，每一脚之前抬一只脚；无脚图腾则蓄力下顿砸地摇晃
       const tm = pet.modeTime;
       const next = KNOCK_BEATS.find((b) => b > tm) ?? Infinity;
       const prev = [...KNOCK_BEATS].reverse().find((b) => b <= tm) ?? -Infinity;
       const since = tm - prev;
       const until = next - tm;
       const stompSide = pet.bites % 2 ? 1 : -1;
+      if (skin.floatWalk) {
+        torso.dy = since < 0.12 ? -0.3 : until < 0.2 ? -2.4 : -1.5;
+        torso.rot = stompSide * (since < 0.12 ? 0.22 : -0.1);
+      } else if (skin.rollWalk) {
+        torso.dy = until < 0.2 ? -0.9 : 0;
+        torso.rot = stompSide * (since < 0.12 ? 0.28 : -0.14);
+      } else {
+        crouchBy(since < 0.12 ? 0.6 : 0);
+      }
       each((pp, part) => {
         if (part.role === 'arm') {
           pp.dy = since < 0.12 ? 0.5 : -2.5;
@@ -866,7 +1599,6 @@ export function computePose(pet: Pet, skin: Skin): Pose {
           pp.dy = -1;
         }
       });
-      crouchBy(since < 0.12 ? 0.6 : 0);
       eyeSquint = blinking(t) ? 0.25 : 0.6;
       break;
     }
@@ -874,7 +1606,14 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       // 扫地：低着头，两手握扫帚来回扫，身子跟着晃
       const phase = (pet.modeTime % SWEEP_STROKE) / SWEEP_STROKE;
       const swing = Math.sin(phase * Math.PI * 2);
-      crouchBy(0.5);
+      if (skin.floatWalk) {
+        torso.dy = -1.2 + Math.abs(swing) * 0.2;
+        torso.rot = swing * 0.18 * pet.dir;
+      } else if (skin.rollWalk) {
+        torso.rot = swing * 0.35 * pet.dir;
+      } else {
+        crouchBy(0.5);
+      }
       torso.dx = swing * 0.4 * pet.dir;
       each((pp, part) => {
         if (part.role === 'arm') {
@@ -893,6 +1632,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       const holding = tm >= MAGIC_HAT && tm < pet.modeDuration - MAGIC_STOW;
       const lift = wandLift(tm);
       const firing = tm >= MAGIC_FIRE && tm < MAGIC_FIRE_END;
+      if (skin.floatWalk) torso.dy = -1.5 - lift * 0.25;
       each((pp, part, i) => {
         if (part.role === 'arm') {
           if (part.side === pet.dir) {
@@ -911,13 +1651,14 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       if (lift > 0) {
         // 前摇：身子跟着魔杖往后仰，越往后越蓄力
         torso.dx = -pet.dir * 0.3 * lift;
-        crouchBy(0.3 * lift);
+        if (skin.rollWalk) torso.rot = -pet.dir * 0.22 * lift;
+        else if (!skin.floatWalk) crouchBy(0.3 * lift);
       } else if (tm >= MAGIC_FIRE - MAGIC_THRUST && tm < MAGIC_FIRE + 0.1) {
         // 往前一戳
         torso.dx = pet.dir * 0.5;
       } else if (firing) {
         torso.dx = -pet.dir * (Math.floor(t * 30) % 2 ? 0.5 : 0.2);
-        crouchBy(0.5);
+        if (!skin.floatWalk && !skin.rollWalk) crouchBy(0.5);
       }
       if (tm < MAGIC_HAT) {
         look = { x: 0, y: -1 };
@@ -936,6 +1677,8 @@ export function computePose(pet: Pet, skin: Skin): Pose {
     case 'sign': {
       // 双手把牌子举过头顶，一颠一颠的
       const k = smoothstep(pet.modeTime / 0.3);
+      if (skin.floatWalk) torso.dy = -1.45 + Math.sin(t * 6) * 0.25;
+      else if (skin.rollWalk) torso.dy = Math.sin(t * 8) > 0.5 ? -0.35 : 0;
       each((pp, part, i) => {
         if (part.role === 'arm') {
           pp.dy = -2.5 * k;
@@ -948,10 +1691,290 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       signProps(pet, skin, props);
       break;
     }
+    case 'banana': {
+      // Nano Banana：剥开大黄香蕉悬浮炫耀 → 两口吃掉蕉肉 → 把香蕉皮往脚边一丢再滑个旋儿！
+      const tm = pet.modeTime;
+      const done = pet.bites >= BANANA_BITES.length && tm - BANANA_BITES[BANANA_BITES.length - 1] > 0.25;
+      if (skin.floatWalk) torso.dy = -1.5 + Math.sin(t * 6) * 0.3;
+      each((pp, part) => {
+        if (part.role !== 'arm') return;
+        if (tm < 1.45) {
+          pp.dy = -2.6 * smoothstep(tm / 0.35);
+          pp.dx = -part.side * 0.4;
+        } else if (!done) {
+          pp.dy = -0.6;
+          pp.dx = -part.side * 0.6;
+        } else {
+          pp.dy = 0.8 + (Math.floor(t * 6) % 2) * 0.4;
+        }
+      });
+      if (tm >= 0.4 && tm < 1.45) {
+        if (!skin.floatWalk) torso.dy = Math.sin(t * 10) > 0 ? -0.35 : 0;
+        look = { x: 0, y: -1 };
+      } else if (done) {
+        eyeSquint = 0.25;
+        blushProps(skin, props);
+        if (skin.floatWalk) torso.rot = smoothstep((tm - 2.55) / 0.65) * Math.PI * 2;
+      }
+      bananaProps(pet, skin, props);
+      break;
+    }
+    case 'alchemy': {
+      // 搓碳原子（6号元素双轨道电子）→ 展开带镧系下岛的元素周期表 → 抛物线一把砸在地上！
+      const tm = pet.modeTime;
+      const thrown = tm >= ALCHEMY_THROW;
+      if (skin.floatWalk) {
+        torso.dy = -1.6 + Math.sin(t * 7) * 0.3;
+        torso.rot = thrown ? pet.dir * 0.35 * (1 - smoothstep((tm - ALCHEMY_THROW) / 0.5)) : t * 2.2;
+      }
+      each((pp, part) => {
+        if (part.role !== 'arm') return;
+        if (!thrown) {
+          pp.dx = pet.dir * (part.side === pet.dir ? 1.3 : 0.6);
+          pp.dy = -1.2 + Math.sin(t * 14 + part.side) * 0.4;
+        } else {
+          pp.dx = part.side === pet.dir ? pet.dir * 2.0 : -pet.dir * 0.5;
+          pp.dy = part.side === pet.dir ? -1.8 : 0.4;
+        }
+      });
+      torso.dx = thrown ? pet.dir * 0.6 * (1 - smoothstep((tm - ALCHEMY_THROW) / 0.5)) : Math.sin(t * 12) * 0.2;
+      look = { x: pet.dir, y: -0.2 };
+      alchemyProps(pet, skin, props);
+      break;
+    }
+    case 'scroll': {
+      // 百万 Token 超长卷轴：羊皮长卷沿地面哗啦滚出老远，激光束飞速扫读
+      const open = smoothstep(pet.modeTime / 0.35) * (1 - smoothstep((pet.modeTime - (pet.modeDuration - 0.4)) / 0.35));
+      if (skin.floatWalk) {
+        torso.dy = -1.35 + Math.sin(t * 5) * 0.25;
+        torso.rot = pet.dir * (0.12 + 0.08 * Math.sin(t * 7.5));
+      } else {
+        crouchBy(0.9 * open);
+      }
+      each((pp, part) => {
+        if (part.role === 'arm') {
+          pp.dx = pet.dir * 0.9 * open;
+          pp.dy = 0.8 * open;
+        }
+      });
+      look = { x: pet.dir * (0.5 + 0.5 * Math.sin(t * 9)), y: 0.7 };
+      scrollProps(pet, skin, open, props);
+      break;
+    }
+    case 'mcp': {
+      // 顶起圆形四色 Google 'G' 徽标猛抖，Gmail/Docs/Sheets/Slides/YouTube/Drive 真图标弹跳撒满地！
+      const tm = pet.modeTime;
+      const shaking = tm >= 0.65 && tm < 2.4;
+      const k = smoothstep(tm / 0.35) * (1 - smoothstep((tm - 3.2) / 0.35));
+      if (skin.floatWalk) torso.dy = -1.5;
+      if (shaking) {
+        torso.dy += Math.sin(t * 28) * 0.45;
+        torso.dx = Math.cos(t * 22) * 0.3;
+        if (skin.floatWalk) torso.rot = Math.sin(t * 24) * 0.25;
+      }
+      each((pp, part) => {
+        if (part.role === 'arm') {
+          pp.dy = (-2.6 + (shaking ? Math.sin(t * 28) * 0.6 : 0)) * k;
+          pp.dx = -part.side * 0.4 * k;
+        }
+      });
+      look = shaking ? { x: pet.dir * 0.5, y: 0.8 } : { x: 0, y: -0.8 };
+      mcpProps(pet, skin, k, shaking, props);
+      break;
+    }
+    case 'ponder': {
+      // OpenAI 六花结专属 84s 深度思考：星盘自转 + 环绕翡翠光点 + 圆角进度胶囊 → 圆形对勾徽章！
+      const tm = pet.modeTime;
+      const done = tm >= PONDER_DING;
+      if (!done) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 7);
+        if (skin.rollWalk) {
+          torso.rot = t * 3.4;
+          const s = 1 + (pulse - 0.5) * 0.08;
+          torso.sx = s;
+          torso.sy = s;
+        } else {
+          crouchBy(0.7 + pulse * 0.35);
+        }
+        each((pp, part) => {
+          if (part.role === 'arm') {
+            pp.dx = -part.side * 0.9;
+            pp.dy = -0.4;
+          }
+        });
+        eyeSquint = 0.55;
+        eyeLookScale = 0;
+      } else {
+        if (skin.rollWalk) torso.dy = -Math.abs(Math.sin((tm - PONDER_DING) * 9)) * 0.9;
+        each((pp, part) => {
+          if (part.role === 'arm' && part.side === pet.dir) pp.dy = -2.6;
+        });
+      }
+      ponderProps(pet, skin, props);
+      break;
+    }
+    case 'spout': {
+      // 求索鲸头顶冲天水柱喷泉：拍动胸鳍 + 双卷浪花水柱
+      const pulse = Math.abs(Math.sin(t * 10));
+      crouchBy(0.5 * pulse);
+      each((pp, part) => {
+        if (part.role === 'arm') {
+          pp.dy = -1.2 * pulse;
+          pp.dx = part.side * 0.5;
+        }
+      });
+      eyeSquint = 0.25;
+      blushProps(skin, props);
+      spoutColumnProps(pet, skin, props);
+      break;
+    }
+    case 'dive': {
+      // 深度求索：跃起一猛子扎进地面 → 只露出一截分叉蓝鲸大尾巴在地面狂甩 → 破水跃出顶起蓝晶！
+      clipFloor = true;
+      const tm = pet.modeTime;
+      const breaching = pet.modeDuration < 1e5 && tm >= DIVE_BREACH;
+      if (tm < DIVE_PLUNGE) {
+        const k = tm / DIVE_PLUNGE;
+        torso.dy = -2.8 * Math.sin(k * Math.PI * 0.72) + k * k * (skin.grid[1] * 0.85);
+        torso.rot = pet.dir * k * 1.15;
+        each((pp, part) => {
+          if (part.role === 'arm') pp.dy = -1.2;
+        });
+      } else if (!breaching) {
+        // 整个身子埋在地面下，地面上画左右摇摆的大鲸尾与水花泡沫圈
+        torso.dy = skin.grid[1] + 6;
+        eyeLookScale = 0;
+        diveTailProps(pet, skin, props);
+      } else {
+        const dur = Math.max(0.2, pet.modeDuration - DIVE_BREACH);
+        const u = clamp((tm - DIVE_BREACH) / dur, 0, 1);
+        if (u < 0.45) {
+          const b = u / 0.45;
+          torso.dy = (1 - b) * (skin.grid[1] * 0.65) - Math.sin(b * Math.PI) * 3.0;
+          torso.rot = -pet.dir * (1 - b) * 0.45;
+        } else {
+          torso.dy = -Math.abs(Math.sin(t * 8)) * 0.35;
+          blushProps(skin, props);
+        }
+        diveGemProps(pet, skin, props);
+      }
+      break;
+    }
+    case 'shove': {
+      // 铁山靠 / 屁股猛顶：先蓄力后仰，再往 dir 方向猛撞一记
+      const tm = pet.modeTime;
+      const lunge = tm < 0.16 ? -smoothstep(tm / 0.16) * 0.6 : (1 - smoothstep((tm - 0.16) / 0.45)) * 1.5;
+      torso.dx = pet.dir * lunge;
+      if (skin.floatWalk) {
+        torso.dy = -1.4;
+        torso.rot = pet.dir * lunge * 0.38;
+      } else if (skin.rollWalk) {
+        torso.rot = pet.dir * lunge * 0.42;
+      } else {
+        crouchBy(0.4);
+      }
+      each((pp, part) => {
+        if (part.role === 'arm') {
+          pp.dx = -pet.dir * 0.6;
+          pp.dy = -0.5;
+        }
+      });
+      look = { x: pet.dir, y: 0 };
+      break;
+    }
+    case 'pout': {
+      // 鼓腮帮子吃醋跺脚：气鼓鼓抱臂 + 轮流跺脚；浮空星与六花结气呼呼上下蹦跳摇晃
+      torso.sx = 1.1 + Math.sin(t * 16) * 0.04;
+      if (skin.floatWalk) {
+        torso.dy = -1.5 + (Math.sin(t * 14) > 0.3 ? -0.65 : 0);
+        torso.rot = Math.sin(t * 14) * 0.22;
+      } else if (skin.rollWalk) {
+        torso.dy = Math.sin(t * 14) > 0.3 ? -0.65 : 0;
+        torso.rot = Math.sin(t * 14) * 0.28;
+      }
+      each((pp, part, i) => {
+        if (part.role === 'arm') {
+          pp.dx = -part.side * 0.8;
+          pp.dy = -0.4;
+        } else if (part.role === 'leg') {
+          pp.dy = Math.sin(t * 14 + i * Math.PI) > 0.35 ? -0.9 : 0;
+        }
+      });
+      blushProps(skin, props);
+      break;
+    }
+    case 'highFive': {
+      // 面对面跃起击掌：无手图腾则欢快腾空半周/整周回旋庆祝
+      const hop = Math.sin(clamp(pet.modeTime / pet.modeDuration, 0, 1) * Math.PI);
+      if (skin.floatWalk) {
+        torso.dy = -1.6 - 1.5 * hop;
+        torso.rot = pet.dir * hop * Math.PI * 0.5;
+      } else {
+        torso.dy = -1.6 * hop;
+        if (skin.rollWalk) torso.rot = pet.dir * hop * Math.PI;
+      }
+      each((pp, part) => {
+        if (part.role === 'arm' && part.side === pet.dir) {
+          pp.dy = -2.8 * hop;
+          pp.dx = pet.dir * 1.1 * hop;
+        } else if (part.role === 'leg') {
+          pp.dy = -0.6 * hop;
+        }
+      });
+      look = { x: pet.dir, y: -0.4 };
+      break;
+    }
+    case 'gossip': {
+      // 捧茶吃瓜 / 指指点点看戏
+      const pointing = Math.floor(pet.modeTime / 1.2) % 2 === 1;
+      if (skin.floatWalk) {
+        torso.dy = -1.5 + Math.sin(t * 5) * 0.25;
+        torso.rot = pointing ? pet.dir * (0.2 + Math.sin(t * 12) * 0.08) : Math.sin(t * 3) * 0.08;
+      } else if (skin.rollWalk) {
+        torso.rot = pointing ? pet.dir * (0.22 + Math.sin(t * 12) * 0.1) : Math.sin(t * 3) * 0.08;
+      }
+      each((pp, part) => {
+        if (part.role !== 'arm') return;
+        if (pointing && part.side === pet.dir) {
+          pp.dx = pet.dir * 1.4;
+          pp.dy = -0.8 + Math.sin(t * 12) * 0.25;
+        } else {
+          pp.dx = -part.side * 0.6;
+          pp.dy = -0.6;
+        }
+      });
+      look = { x: pet.dir, y: 0.2 };
+      if (!pointing) gossipTeaProps(pet, skin, props);
+      break;
+    }
+    case 'carry': {
+      // 抱发光卷轴小跑送货：浮空星前倾滑翔护送，六花结顺滑飞轮滚送
+      const speed = pet.tuning.walkSpeed * 1.32;
+      const phase = (t * speed) / (3 * pet.cell);
+      if (skin.floatWalk) {
+        torso.dy = -1.55 + Math.sin(phase * Math.PI * 2) * 0.3;
+        torso.rot = pet.dir * 0.16;
+      } else if (skin.rollWalk) {
+        torso.rot = ((t * speed) / (pet.cell * Math.max(4, skin.grid[0] * 0.45))) * pet.dir;
+      } else {
+        torso.dy = -(Math.sin(phase * Math.PI * 4) > 0 ? 0.5 : 0);
+      }
+      each((pp, part) => {
+        if (part.role === 'leg') {
+          pp.dy = -Math.max(0, Math.sin(phase * Math.PI * 2 + (part.order % 2) * Math.PI));
+        } else if (part.role === 'arm') {
+          pp.dx = pet.dir * 0.6 - part.side * 0.4;
+          pp.dy = -0.5;
+        }
+      });
+      carryProps(pet, skin, props);
+      break;
+    }
   }
 
-  // "当当~" pose：翻滚收尾落地后举手
+  // "当当~" pose：翻滚收尾落地后举手亮相
   if (pet.taDa > 0 && (pet.mode === 'land' || pet.mode === 'idle')) {
+    if (skin.floatWalk || skin.rollWalk) torso.rot += Math.sin(t * 12) * 0.2;
     each((pp, part) => {
       if (part.role === 'arm') {
         pp.dy = -2.5;
@@ -970,7 +1993,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
     pp.sy *= eyeSquint;
   });
 
-  const pose = { torso, parts, props, face: faceFor(pet) };
+  const pose: Pose = { torso, parts, props, face: faceFor(pet), ...(clipFloor ? { clipFloor: true } : {}) };
   return skin.category === 'humanoid' ? adaptHumanoidPose(pet, skin, pose) : pose;
 }
 
@@ -999,13 +2022,33 @@ function faceFor(pet: Pet): Expression {
       return 'focus';
     case 'stocks':
       return pet.stockMood > 0.25 ? 'smug' : pet.stockMood < -0.25 ? 'cry' : 'focus';
-    case 'coin': {
-      if (pet.bites >= COIN_BITES.length && tm - COIN_BITES[COIN_BITES.length - 1] > 0.25) return 'happy';
-      if (tm < COIN_A) return tm < COIN_S ? 'smile' : 'happy';
-      // 嘴边张嘴，咬下去的一瞬间合上
-      const lastBite = pet.bites > 0 ? COIN_BITES[pet.bites - 1] : -Infinity;
+    case 'coin':
+    case 'banana': {
+      const schedule = pet.mode === 'banana' ? BANANA_BITES : COIN_BITES;
+      if (pet.bites >= schedule.length && tm - schedule[schedule.length - 1] > 0.25) return 'happy';
+      if (tm < COIN_A) return tm < COIN_S ? 'smile' : 'smug';
+      const lastBite = pet.bites > 0 ? schedule[pet.bites - 1] : -Infinity;
       return tm - lastBite < 0.15 ? 'smile' : 'eat';
     }
+    case 'alchemy':
+      return tm < ALCHEMY_THROW ? 'focus' : 'smug';
+    case 'scroll':
+    case 'carry':
+      return 'focus';
+    case 'mcp':
+      return tm < 0.8 ? 'smile' : tm < 2.55 ? 'surprised' : 'smug';
+    case 'ponder':
+      return tm < PONDER_DING ? 'focus' : 'smug';
+    case 'spout':
+    case 'highFive':
+      return 'happy';
+    case 'dive':
+      return pet.modeDuration < 1e5 && tm >= DIVE_BREACH ? 'happy' : 'focus';
+    case 'shove':
+    case 'gossip':
+      return 'smug';
+    case 'pout':
+      return 'wince';
     case 'chime': {
       const since = pet.bites > 0 ? tm - (CHIME_LEAD + (pet.bites - 1) * CHIME_GAP) : 1;
       return since < 0.3 ? 'happy' : 'smile';
@@ -1089,6 +2132,13 @@ export function bodyTransform(pet: Pet, unit: number, category: SkinCategory = '
   }
   // 站在移动窗口上的惯性后仰，同样绕脚底转
   if (Math.abs(pet.lean) > 1e-3) deform = deform ? mul(deform, rotate(pet.lean)) : rotate(pet.lean);
+
+  // Context 吃撑变胖：绕脚底锚点横向圆润鼓起，压缩上下文后恢复苗条
+  if (pet.bloat > 0.005) {
+    const fat = pet.bloat * (category === 'humanoid' ? 0.14 : 0.28);
+    const bloatMat: Affine = { a: 1 + fat, b: 0, c: 0, d: 1 - fat * 0.18, e: 0, f: 0 };
+    deform = deform ? mul(bloatMat, deform) : bloatMat;
+  }
 
   const limit = category === 'humanoid' ? Math.min(T.maxSquash, 0.2) : T.maxSquash;
   const s = clamp(pet.squash, -limit, limit);

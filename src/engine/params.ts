@@ -90,11 +90,14 @@ export const DEFAULT_TUNING = {
   climbChance: 0.5,
   ceilingChance: 0.4,
 
-  // 小动作
+  // 小动作与多宠剧场
   activityChance: 0.35,
   laptopMin: 6,
   laptopMax: 14,
   rubFlips: 3,
+  arenaAuto: 1,
+  arenaStaySec: 12,
+  contextBloat: 1,
 
   // 避让输入框
   avoidInput: 1,
@@ -234,6 +237,9 @@ export const PARAM_DEFS: ParamDef[] = [
   r('小动作', 'laptopMin', '玩电脑最短(s)', 1, 60, 0.5),
   r('小动作', 'laptopMax', '玩电脑最长(s)', 1, 120, 0.5),
   r('小动作', 'rubFlips', '摸摸触发来回次数', 1, 8, 1, '1.5 秒内光标在头顶来回折返这么多次就算在摸它'),
+  b('小动作', 'arenaAuto', '多 AI 联动自动召唤对应阵营角色', '同时运行 Claude/Codex/Gemini/DeepSeek 时，自动召唤对应阵营搭档同屏互动'),
+  r('小动作', 'arenaStaySec', '联动搭档退场延时(s)', 0, 120, 1, '其他 AI 一轮干完回到空闲后，自动召唤来的二号搭档再留场庆祝多久就蹦跳退场'),
+  b('小动作', 'contextBloat', 'Context 膨胀吃撑变胖', '工具调用越多身体越圆润蹒跚，压缩上下文后噗地瘦回原形'),
 
   b('避让输入框', 'avoidInput', '避开正在输入的输入框'),
   r('避让输入框', 'inputMargin', '避让余量(px)', 0, 200, 2),

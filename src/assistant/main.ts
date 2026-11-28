@@ -20,6 +20,7 @@ import {
   dshStatus,
   dshUninstall,
   loadAssistant,
+  openDebugPanel,
   pickIcsFile,
   saveAssistant,
 } from '../platform/host';
@@ -91,14 +92,17 @@ async function main() {
   bus.emit('assistant-hello');
   window.setInterval(() => bus.emit('assistant-hello'), 30000);
 
-  // ---------- 标签页 ----------
+  // ---------- 标签页与面板互跳 ----------
 
+  $('openDebug').onclick = () => void openDebugPanel();
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-tab]')];
   const showTab = (name: string) => {
     for (const t of tabs) {
       const on = t.dataset.tab === name;
       t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
       $(`tab-${t.dataset.tab}`).hidden = !on;
+      if (on) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     try {
       localStorage.setItem('clawd-assistant:tab', name);
@@ -106,7 +110,18 @@ async function main() {
       /* 存不了就算了 */
     }
   };
-  for (const t of tabs) t.onclick = () => showTab(t.dataset.tab!);
+  for (const t of tabs) {
+    t.onclick = () => showTab(t.dataset.tab!);
+    t.onkeydown = (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const idx = tabs.indexOf(t);
+      const next =
+        e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      showTab(tabs[next].dataset.tab!);
+      tabs[next].focus();
+    };
+  }
   let initial = 'todo';
   try {
     initial = localStorage.getItem('clawd-assistant:tab') ?? 'todo';
@@ -323,11 +338,19 @@ async function main() {
     b.onclick = () => bus.emit('assistant-cmd', { cmd: 'test', kind: b.dataset.test });
   }
 
-  // ---------- Claude Code ----------
+  // ---------- 四阵营 AI 联动 ----------
 
+  const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'dsh', 'agy'];
+  const PROVIDER_LABEL: Record<AgentProvider, string> = {
+    claude: 'Claude',
+    codex: 'Codex',
+    dsh: 'DeepSeek',
+    agy: 'Antigravity',
+  };
+  const allStatuses: Partial<Record<AgentProvider, CcStatus>> = {};
   let cc: CcStatus | null = null;
   let live: ClaudeLive | null = null;
-  const providerSelect = $<HTMLSelectElement>('ccProvider');
+  const providerCards = [...document.querySelectorAll<HTMLButtonElement>('[data-provider]')];
   let provider: AgentProvider = 'claude';
   const linkText = (text: string) => agentText(text, provider);
   const api = {
@@ -341,7 +364,39 @@ async function main() {
   permBox.checked = true;
   const agoText = (t: number) => W.ago(Math.max(0, Math.round((Date.now() - t) / 1000)));
 
+  function renderMatrix() {
+    for (const p of PROVIDERS) {
+      const card = document.querySelector<HTMLButtonElement>(`[data-provider="${p}"]`);
+      const badge = document.querySelector<HTMLElement>(`[data-provider-badge="${p}"]`);
+      if (card) card.setAttribute('aria-pressed', String(p === provider));
+      if (!badge) continue;
+      const st = allStatuses[p];
+      const activeCount = (live?.sessions ?? []).filter((s) => (s.provider ?? 'claude') === p && s.mood !== 'idle').length;
+      if (!st) {
+        badge.textContent = '…';
+        badge.className = 'cc-card-badge';
+        continue;
+      }
+      const problem = st.bridge_error ?? st.hooks.error;
+      if (problem || (st.hooks.installed && !st.hooks.current)) {
+        badge.textContent = `[${W.ccBadgeStale}]`;
+        badge.className = 'cc-card-badge err';
+      } else if (activeCount > 0) {
+        badge.textContent = `[${W.ccBadgeActive(activeCount)}]`;
+        badge.className = 'cc-card-badge active';
+      } else if (st.hooks.installed) {
+        badge.textContent = `[${W.ccBadgeOn}]`;
+        badge.className = 'cc-card-badge on';
+      } else {
+        badge.textContent = `[${W.ccBadgeOff}]`;
+        badge.className = 'cc-card-badge';
+      }
+    }
+  }
+
   function renderClaude() {
+    renderMatrix();
+    cc = allStatuses[provider] ?? null;
     if (!cc) return;
     $('ccLink').textContent = linkText(W.ccLink);
     $('ccTestHint').textContent = linkText(W.ccTestHint);
@@ -375,17 +430,25 @@ async function main() {
     const permLabel = permBox.parentElement?.querySelector('span');
     if (permLabel) permLabel.textContent = linkText(W.ccPermission);
 
-    const sessions = (live?.sessions ?? []).filter((s) => (s.provider ?? 'claude') === provider);
+    // 汇总显示全部四阵营正在联动的会话（带阵营角标），哪家在干活一目了然
+    const sessions = live?.sessions ?? [];
     $('ccSessions').replaceChildren(
       ...sessions.map((s) => {
-        const mood = `${W.ccMood[s.mood] ?? s.mood}${s.subagents ? W.ccSubagents(s.subagents) : ''} · ${agoText(s.last)}`;
+        const prov: AgentProvider = s.provider ?? 'claude';
+        const tools = s.contextTools ? ` · ${s.contextTools} tools` : '';
+        const mood = `${W.ccMood[s.mood] ?? s.mood}${s.subagents ? W.ccSubagents(s.subagents) : ''}${tools} · ${agoText(s.last)}`;
         return el(
           'li',
           {},
           el(
             'div',
             { className: 'grow' },
-            el('div', { className: 'source-name', textContent: folderName(s.cwd) || s.id }),
+            el(
+              'div',
+              { className: 'source-name' },
+              el('span', { className: 'session-tag', textContent: `[${PROVIDER_LABEL[prov]}]` }),
+              folderName(s.cwd) || s.id,
+            ),
             el('div', { className: 'source-target', textContent: s.cwd, title: s.cwd }),
           ),
           el('span', { className: 'session-mood', textContent: mood }),
@@ -397,28 +460,35 @@ async function main() {
   }
 
   async function refreshClaude() {
-    const selected = provider;
     const request = ++refreshing;
-    try {
-      const status = await api[selected].status();
-      if (selected !== provider || request !== refreshing) return;
-      cc = status;
-      if (cc.hooks.installed) permBox.checked = cc.hooks.permission;
-    } catch (e) {
-      note(String(e));
-    }
+    await Promise.all(
+      PROVIDERS.map(async (p) => {
+        try {
+          const st = await api[p].status();
+          if (request !== refreshing) return;
+          allStatuses[p] = st;
+        } catch (e) {
+          if (p === provider) note(String(e));
+        }
+      }),
+    );
+    if (request !== refreshing) return;
+    const cur = allStatuses[provider];
+    if (cur?.hooks.installed) permBox.checked = cur.hooks.permission;
     renderClaude();
   }
 
-  providerSelect.onchange = () => {
-    const v = providerSelect.value;
-    provider = v === 'codex' || v === 'dsh' || v === 'agy' ? v : 'claude';
-    cc = null;
-    // Antigravity 没有权限请求事件，勾上就是每条 shell 命令都等气泡，默认不勾
-    permBox.checked = provider !== 'agy';
-    $<HTMLButtonElement>('ccToggle').disabled = true;
-    void refreshClaude();
-  };
+  for (const card of providerCards) {
+    card.onclick = () => {
+      const v = card.dataset.provider;
+      provider = v === 'codex' || v === 'dsh' || v === 'agy' ? v : 'claude';
+      const cur = allStatuses[provider];
+      // Antigravity 没有权限请求事件，勾上就是每条 shell 命令都等气泡，未开启时默认不勾
+      permBox.checked = cur?.hooks.installed ? cur.hooks.permission : provider !== 'agy';
+      renderClaude();
+      void refreshClaude();
+    };
+  }
 
   $('ccToggle').onclick = async () => {
     const selected = provider;

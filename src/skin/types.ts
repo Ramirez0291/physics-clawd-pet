@@ -20,8 +20,9 @@ export type Polygon = [number, number][];
 export type SkinCategory = 'creature' | 'humanoid';
 export const MOTIONS = [
   'walk', 'walkRight', 'cling', 'clingRight', 'blink', 'glanceLeft', 'glanceRight', 'wince', 'celebrate',
-  'love', 'laptop', 'stockWin', 'coin', 'read', 'write', 'think', 'held', 'air', 'roll', 'land', 'hero', 'splat',
-  'stretch', 'perch', 'peek', 'balance', 'stumble', 'hop', 'windowLeap', 'windowLand', 'windowDrop',
+  'love', 'laptop', 'stockWin', 'coin', 'read', 'write', 'guard', 'guardSpent', 'think', 'held', 'air', 'roll', 'land', 'hero', 'splat',
+  'stretch', 'perch', 'peek', 'peekRight', 'balance', 'stumble', 'hop', 'windowLeap', 'windowLeapRight', 'windowLand', 'windowDrop',
+  'zap', 'shove', 'pout', 'highFive', 'gossip', 'carry',
 ] as const;
 export type MotionName = (typeof MOTIONS)[number];
 
@@ -29,6 +30,8 @@ export interface SkinMotion {
   src: string;
   frames: MotionRegion[];
   fps?: number;
+  /** 每个关键帧间隔内的采样数，包含起始关键帧。fps 仍表示原来的动作节拍。 */
+  samplesPerFrame?: number;
   /** false 时播到末帧停住，适合起手→伸展→收手这类一次性动作。 */
   loop?: boolean;
   /** 站立高度的比例；坐下、抱膝、趴倒不被拉长到站立的高度。 */
@@ -56,6 +59,8 @@ export interface ImageRegion {
   paperHoles?: [number, number, number, number][];
   /** 每个输出像素对应的原图像素数。 */
   sampleStep?: number;
+  /** 把生成图透明底里残留的半透明底色扣掉。 */
+  alphaCutoff?: number;
 }
 
 export interface PartImage extends ImageRegion {
@@ -83,6 +88,8 @@ export interface SkinPartDef {
   pixels?: string[];
   /** sprite 画风：直接把透明原画拆成可动部件，不压缩成低分辨率像素图。 */
   image?: PartImage;
+  /** 闭眼时在同一位置绘制的 sprite 裁片，可用于独立眼睛或完整立绘。 */
+  closedImage?: PartImage;
   /** 仅眼睛：闭眼（眯眼、眨眼）时换用的像素图，大小和 pixels 一样 */
   closed?: string[];
   /** 各种表情时换用的像素图（眼睛、嘴巴），大小和 pixels 一样；用了表情图就不再眨眼、眯眼 */
@@ -112,11 +119,21 @@ export interface SkinDef {
   description?: string;
   category?: SkinCategory;
   windowPlay?: boolean;
+  /** 像素侧视皮肤的原画朝向（-1 朝左 / 1 朝右）；移动反向时自动水平镜像部件 */
+  facing?: -1 | 1;
+  /** 走路时用一蹦一跳的弹跳步态代替双腿迈步（适合没有脚的鲸鱼/史莱姆等生物） */
+  hopWalk?: boolean;
+  /** 全程悬浮滑空，思考与开心时优雅自转（适合无眼四角星等星灵图腾） */
+  floatWalk?: boolean;
+  /** 移动时沿接触面像精密齿轮/风火轮一样无滑动滚动前进（适合六花结等几何旋转体） */
+  rollWalk?: boolean;
   motions?: Partial<Record<MotionName, SkinMotion>>;
   /** [宽, 高]，单位格子。物理碰撞盒就是这个大小。 */
   grid: [number, number];
   /** pixel：低分辨率网格里旋转再最近邻放大（默认）；sprite：直接绘制原画透明裁片和动作图集 */
   render?: 'pixel' | 'sprite';
+  /** 精细原画缩小时使用线性采样。 */
+  smoothSampling?: boolean;
   palette: Record<string, string>;
   /** 像素图的字符 → palette 里的颜色名 */
   legend?: Record<string, string>;
@@ -226,14 +243,17 @@ function validRegion(region: ImageRegion): boolean {
   return validRect(region.crop)
     && (region.matte === undefined || ['light', 'paper', 'paper-outline'].includes(region.matte))
     && (region.sampleStep === undefined || (Number.isFinite(region.sampleStep) && region.sampleStep >= 1))
+    && (region.alphaCutoff === undefined || (Number.isInteger(region.alphaCutoff) && region.alphaCutoff >= 0 && region.alphaCutoff < 255))
     && (region.paperHoles ?? []).every(validRect);
 }
 
 export function loadSkin(def: SkinDef): Skin {
   if (def.windowPlay !== undefined && typeof def.windowPlay !== 'boolean') throw new Error('窗口玩法开关不对');
+  if (def.smoothSampling !== undefined && typeof def.smoothSampling !== 'boolean') throw new Error('皮肤采样设置不对');
   if (def.category && def.category !== 'creature' && def.category !== 'humanoid') throw new Error(`未知皮肤类别: ${def.category}`);
   for (const [name, motion] of Object.entries(def.motions ?? {})) {
     if (!MOTIONS.includes(name as MotionName) || !motion.src || !motion.frames.length || !(motion.height > 0 && motion.height <= 1.2) || (motion.fps !== undefined && !(motion.fps > 0 && Number.isFinite(motion.fps)))) throw new Error(`皮肤动作配置不对: ${name}`);
+    if (motion.samplesPerFrame !== undefined && (!Number.isInteger(motion.samplesPerFrame) || motion.samplesPerFrame < 1)) throw new Error(`皮肤动作采样数不对: ${name}`);
     if (motion.loop !== undefined && typeof motion.loop !== 'boolean') throw new Error(`皮肤动作循环配置不对: ${name}`);
     if (motion.anchorY !== undefined && !(motion.anchorY > 0 && motion.anchorY <= 1)) throw new Error(`皮肤动作接触点不对: ${name}`);
     for (const frame of motion.frames) {
@@ -271,6 +291,9 @@ export function loadSkin(def: SkinDef): Skin {
       for (const f of fills) if (f.sample && (f.sample.length !== 4 || !f.sample.every(Number.isFinite) || f.sample[0] < 0 || f.sample[1] < 0 || f.sample[2] <= 0 || f.sample[3] <= 0)) {
         throw new Error(`部件 ${p.id} 的贴图补全范围不对`);
       }
+    }
+    if (p.closedImage && ((p.role !== 'eye' && p.role !== 'body') || !p.image || !p.closedImage.src || !validRegion(p.closedImage))) {
+      throw new Error(`部件 ${p.id} 的闭眼贴图不对`);
     }
     if (p.pixels && render !== 'pixel') throw new Error(`部件 ${p.id}：像素图只能用在像素画风`);
     if (p.closed && !p.pixels) throw new Error(`部件 ${p.id}：closed 要配合 pixels 用`);

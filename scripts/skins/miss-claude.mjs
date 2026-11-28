@@ -1,42 +1,120 @@
-// 原画贴图骨骼。源坐标按 character.png 标定，40 个源像素 = 一格。
-// node scripts/skins/miss-claude.mjs 重新生成配置；原画不做低分辨率重绘。
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+// 原画贴图骨架。源坐标按 character-v2.png 标定，以两脚正中为水平中心。
+import { writeSkin } from './inbetweens.mjs';
 
-const ORIGIN = [238, 154];
-const UNIT = 40;
+const PORTRAIT = 'character-v2.png';
+const ORIGIN = [67, 6];
+const UNIT = 56;
+const SAMPLE_STEP = 4;
 const cells = (n) => Math.round(n / UNIT * 100000) / 100000;
 const point = ([x, y]) => [cells(x - ORIGIN[0]), cells(y - ORIGIN[1])];
 const rect = ([x, y, w, h]) => [...point([x, y]), cells(w), cells(h)];
 
-const ahoge = [[401,249],[428,216],[456,192],[488,170],[574,170],[611,189],[631,223],[632,283],[614,320],[581,318],[592,277],[585,241],[565,234],[511,234],[476,257],[462,285],[481,307],[457,319],[414,303],[397,280]];
-const eyeL = [[449,548],[463,533],[481,524],[521,526],[540,539],[545,561],[540,610],[487,619],[466,604],[456,582]];
-const eyeR = [[633,546],[646,529],[692,524],[714,535],[727,555],[721,610],[677,619],[649,608],[636,587]];
-const armL = [[529,694],[553,694],[554,710],[548,718],[550,731],[554,738],[550,752],[541,764],[533,783],[521,799],[512,819],[509,840],[506,861],[504,881],[490,900],[470,902],[453,890],[448,879],[432,875],[415,864],[409,847],[414,830],[439,819],[462,802],[485,788],[500,767],[510,744],[516,721],[518,701]];
-const armR = [[632,694],[654,697],[658,712],[662,729],[675,747],[681,764],[693,781],[709,796],[727,807],[736,821],[755,829],[763,843],[760,860],[748,871],[728,878],[720,893],[706,904],[688,901],[672,889],[667,869],[666,854],[655,837],[650,817],[641,800],[631,777],[625,758],[622,744],[626,731],[633,721],[630,712]];
-const legL = [[513,1019],[584,1019],[586,1122],[571,1154],[532,1153],[515,1131]];
-const legR = [[594,1019],[668,1019],[669,1126],[651,1154],[608,1154],[592,1132]];
+const ahoge = [
+  [330,144],[340,98],[373,62],[425,34],[471,23],[522,23],[563,36],[602,60],[619,93],[624,131],
+  [610,161],[586,187],[553,210],[534,214],[556,190],[569,173],[578,154],[568,157],[548,160],
+  [528,166],[512,172],[466,174],[434,186],[421,194],[442,198],[428,207],[396,201],[363,189],[341,171],
+];
+const eyeL = [
+  [377,488],[393,480],[410,469],[439,463],[464,468],[482,483],[495,506],[494,537],
+  [486,550],[467,558],[440,558],[419,554],[405,547],[396,535],[390,519],[387,505],[373,503],
+];
+const eyeR = [
+  [584,503],[596,484],[613,472],[640,463],[662,468],[681,480],[698,482],[701,496],
+  [712,506],[699,513],[693,536],[678,549],[660,557],[634,558],[607,553],[590,542],
+];
+const armL = [
+  [469,662],[477,673],[477,702],[486,714],[475,737],[467,757],[463,777],[455,802],[452,835],
+  [448,874],[430,901],[407,909],[408,930],[397,942],[378,937],[367,956],[353,971],[339,967],
+  [337,959],[314,970],[295,968],[288,958],[293,947],[314,926],[326,911],[319,895],[330,885],
+  [316,869],[315,855],[326,835],[354,815],[385,791],[416,766],[423,752],[414,728],[418,716],
+  [437,694],[446,676],
+];
+const armR = [
+  [611,662],[631,678],[647,697],[667,721],[666,735],[656,754],[663,770],[691,790],[723,815],
+  [754,837],[771,854],[771,871],[758,884],[770,895],[764,910],[771,923],[792,944],[799,961],
+  [789,969],[771,967],[751,957],[753,971],[741,974],[728,961],[710,938],[692,939],[679,929],
+  [676,909],[659,903],[641,888],[632,863],[631,840],[623,807],[616,781],[610,760],[603,738],
+  [594,717],[604,704],[608,680],
+];
+const legL = [
+  [433,1141],[466,1149],[498,1153],[522,1154],[523,1197],[517,1256],[518,1307],[527,1347],
+  [531,1384],[519,1406],[486,1406],[451,1406],[433,1393],[427,1365],[429,1320],[419,1263],[421,1195],
+];
+const legR = [
+  [558,1154],[595,1152],[622,1146],[649,1141],[660,1189],[661,1246],[651,1303],[653,1334],
+  [655,1365],[649,1393],[634,1406],[599,1406],[568,1406],[550,1392],[548,1366],[557,1339],
+  [562,1307],[561,1256],[554,1192],
+];
 
 const part = (id, role, crop, polygon, extra = {}) => ({
   id, role, rect: rect(crop),
-  image: { src: 'character.png', crop, ...(polygon ? { polygon } : {}) },
+  image: { src: PORTRAIT, crop, sampleStep: SAMPLE_STEP, ...(polygon ? { polygon } : {}) },
   ...extra,
 });
-// 新动作图集严格为 4×4；裁片保留源图 alpha，不需要去纸色。
-const cell = (col, row) => {
-  const x = Math.floor(col * 1246 / 4), y = Math.floor(row * 1262 / 4);
-  const bottom = row === 2 ? 930 : Math.floor((row + 1) * 1262 / 4);
-  return [x, y, Math.floor((col + 1) * 1246 / 4) - x, bottom - y];
-};
-const atlas = (cells, height, fps = 2, directional = false) => ({
-  src: 'motion-atlas.png', height, fps, directional, facing: 1,
-  frames: cells.map(([x, y]) => ({ crop: cell(x, y) })),
-});
-const windows = (cells, height, fps = 2, extra = {}) => ({
-  src: 'window-play.png', height, fps,
-  frames: cells.map(([x, y]) => ({ crop: [x * 362, y * 362, 362, 362] })),
-  ...extra,
-});
+const ATLAS = 'motion-atlas-v2.png';
+const WINDOW = 'window-play-v2.png';
+const STRETCH = 'stretch-v2.png';
+// 主体中心及鞋底、手掌或臀部的接触线。按发顶到下巴的尺寸校准，特效留白不参与缩放。
+function frame(src, [left, top, right, bottom], x, y, scale) {
+  return { src, crop: [left, top, right - left, bottom - top], registration: [x, y, scale] };
+}
+function motion(frames, options = {}, src = frames[0].src) {
+  return {
+    src, height: 1, ...options,
+    frames: frames.map(({ src: frameSrc, ...region }) => frameSrc === src ? region : { ...region, src: frameSrc }),
+  };
+}
+const facingRight = { directional: true, facing: 1 };
+const once = { loop: false };
+const rest = { ...frame(PORTRAIT, [104, 24, 980, 1408], 543, 1406, SAMPLE_STEP / UNIT), sampleStep: SAMPLE_STEP };
+const walk = [
+  frame(ATLAS, [58, 9, 247, 293], 168, 291, 0.081),
+  frame(ATLAS, [370, 9, 557, 293], 473, 290, 0.081),
+  frame(ATLAS, [676, 9, 866, 293], 788, 291, 0.081),
+  frame(ATLAS, [990, 9, 1174, 293], 1098, 291, 0.081),
+];
+const love = [
+  frame(ATLAS, [62, 313, 270, 601], 161, 599, 0.082),
+  frame(ATLAS, [375, 313, 577, 601], 474, 599, 0.082),
+];
+const read = [
+  frame(ATLAS, [663, 322, 882, 600], 771, 598, 0.077),
+  frame(ATLAS, [975, 322, 1191, 600], 1085, 598, 0.077),
+];
+const write = [
+  frame(ATLAS, [56, 632, 271, 906], 163, 904, 0.077),
+  frame(ATLAS, [372, 632, 586, 905], 474, 903, 0.077),
+];
+const think = [
+  frame(ATLAS, [678, 625, 870, 904], 774, 902, 0.082),
+  frame(ATLAS, [986, 627, 1207, 905], 1084, 903, 0.082),
+];
+const held = frame(ATLAS, [56, 938, 274, 1209], 167, 1206, 0.078);
+const roll = frame(ATLAS, [337, 956, 590, 1212], 465, 1209, 0.077);
+const land = frame(ATLAS, [628, 955, 877, 1218], 767, 1216, 0.078);
+const splat = frame(ATLAS, [929, 1023, 1225, 1211], 1061, 1209, 0.079);
+const sit = [
+  frame(WINDOW, [55, 6, 316, 352], 187, 279, 0.069),
+  frame(WINDOW, [417, 4, 679, 352], 547, 279, 0.069),
+];
+const peek = [
+  frame(WINDOW, [740, 54, 1033, 336], 880, 332, 0.072),
+  frame(WINDOW, [1104, 56, 1405, 336], 1250, 332, 0.072),
+];
+const balance = [
+  frame(WINDOW, [47, 367, 323, 704], 186, 702, 0.071),
+  frame(WINDOW, [402, 369, 682, 704], 542, 702, 0.071),
+];
+const stumble = [
+  frame(WINDOW, [770, 369, 1044, 703], 907, 701, 0.071),
+  frame(WINDOW, [1139, 369, 1405, 705], 1273, 703, 0.071),
+];
+const hop = frame(WINDOW, [48, 781, 315, 1076], 183, 1074, 0.070);
+const leap = frame(WINDOW, [388, 723, 697, 1046], 543, 1044, 0.070);
+const windowLand = frame(WINDOW, [764, 727, 1041, 1074], 900, 1072, 0.070);
+const windowDrop = frame(WINDOW, [1117, 733, 1419, 1055], 1267, 1053, 0.070);
+const raise = { ...frame(STRETCH, [580, 12, 1012, 702], 796, 700, 0.0714), sampleStep: 2, alphaCutoff: 76 };
+const extend = { ...frame(STRETCH, [1116, 14, 1560, 702], 1339, 700, 0.0714), sampleStep: 2, alphaCutoff: 76 };
 const skin = {
   id: 'miss-claude',
   name: 'miss.claude',
@@ -45,63 +123,70 @@ const skin = {
   description: '按橘发菊花纹参考图制作的原画贴图：白色环状呆毛、橘色长卷发、菊花与黑缎带、米白橘边菊花纹裙装。',
   grid: [17, 25],
   render: 'sprite',
+  smoothSampling: true,
   laptop: 'lap',
   palette: { body: '#f39360', skin: '#fce6d6', outline: '#35221c' },
   actions: ['laptop', 'read', 'write', 'think', 'stocks', 'coin', 'perch', 'peek', 'hop'],
   motions: {
-    walk: atlas([[0,0],[1,0],[2,0],[3,0]], 0.98, 8, true),
-    love: atlas([[0,1],[1,1]], 1, 1.3),
-    read: atlas([[2,1],[3,1]], 0.82, 0.7),
-    write: atlas([[0,2],[1,2]], 0.82, 3),
-    think: atlas([[2,2],[3,2]], 0.98, 0.7),
-    held: atlas([[0,3]], 0.94),
-    air: atlas([[0,3]], 0.94),
-    roll: atlas([[1,3]], 0.78),
-    land: atlas([[2,3]], 0.82),
-    hero: atlas([[2,3]], 0.82),
-    splat: atlas([[3,3]], 0.55),
-    cling: { src: 'motions.png', frames: [{ crop: [820,714,117,81], matte: 'paper' }], height: 0.67, directional: true, facing: -1 },
-    stretch: { src: 'stretch.png', frames: [0,1,2,3].map((i) => ({ crop: [i * 543, 0, 543, 724] })), height: 0.98, fps: 1.25, loop: false },
-    perch: windows([[0,0],[1,0]], 0.88, 2.2, { anchorY: 0.82 }),
-    peek: windows([[2,0],[3,0]], 0.78, 1.2, { directional: true, facing: 1 }),
-    balance: windows([[0,1],[1,1]], 0.98, 2.5),
-    stumble: windows([[2,1],[3,1]], 0.98, 2.5, { loop: false }),
-    hop: windows([[0,2]], 0.74),
-    windowLeap: windows([[1,2]], 0.84),
-    windowLand: windows([[2,2]], 0.98),
-    windowDrop: windows([[3,2]], 0.92),
+    walk: motion(walk, { ...facingRight, fps: 8 }),
+    love: motion(love, { fps: 1.3 }),
+    read: motion(read, { fps: 0.7 }),
+    write: motion(write, { fps: 3 }),
+    think: motion(think, { fps: 0.7 }),
+    held: motion([held]),
+    air: motion([held]),
+    roll: motion([roll]),
+    land: motion([land]),
+    hero: motion([land]),
+    splat: motion([splat]),
+    cling: motion([peek[0]], facingRight),
+    stretch: motion([rest, raise, extend, rest], { ...once, fps: 1.25 }, STRETCH),
+    perch: motion(sit, { fps: 2.2, anchorY: 0.82 }),
+    peek: motion(peek, { ...facingRight, fps: 1.2 }),
+    balance: motion(balance, { fps: 2.5 }),
+    stumble: motion(stumble, { ...once, fps: 2.5 }),
+    hop: motion([hop]),
+    windowLeap: motion([leap]),
+    windowLand: motion([windowLand]),
+    windowDrop: motion([windowDrop]),
   },
   parts: [
-    part('legL', 'leg', [509,1018,77,136], legL),
-    part('legR', 'leg', [591,1018,80,136], legR),
+    part('legL', 'leg', [417,1140,115,266], legL),
+    part('legR', 'leg', [547,1140,117,266], legR),
     {
-      ...part('body', 'body', [258,280,640,764]),
+      ...part('body', 'body', [104,164,875,1034]),
       image: {
-        src: 'character.png', crop: [258,280,640,764],
-        cutouts: [ahoge, eyeL, eyeR, legL, legR],
-        cutoutImages: [
-          { crop: [405,690,154,216], polygon: armL, matte: 'light' },
-          { crop: [618,690,150,216], polygon: armR, matte: 'light' },
-        ],
+        src: PORTRAIT, crop: [104,164,875,1034], sampleStep: SAMPLE_STEP,
+        cutouts: [ahoge, eyeL, eyeR, legL, legR, armL, armR],
         fills: [
-          { polygon: eyeL, color: '#fce7d9' },
-          { polygon: eyeR, color: '#fce7d9' },
-          { polygon: armL, color: '#bd6748', sample: [325,710,140,190] },
-          { polygon: armR, color: '#bd6748', sample: [735,710,140,190] },
-          { polygon: [[447,843],[508,826],[508,886],[488,903],[457,891]], color: '#38312f' },
-          { polygon: [[662,826],[734,844],[720,898],[690,903],[670,884]], color: '#38312f' },
-          { polygon: [[522,725],[550,732],[549,771],[515,799],[504,782]], color: '#fff1e1' },
-          { polygon: [[632,725],[652,737],[669,785],[652,798],[628,771]], color: '#fff1e1' },
+          { polygon: eyeL, color: '#fbe1d2', sample: [504,547,72,24] },
+          { polygon: eyeR, color: '#fbe1d2', sample: [504,547,72,24] },
+          { polygon: armL, color: '#ac644e', sample: [259,720,53,190] },
+          { polygon: armR, color: '#ac644e', sample: [799,720,72,190] },
+          { polygon: [[334,933],[390,878],[451,850],[437,917],[397,941],[351,973]], color: '#47323a' },
+          { polygon: [[634,850],[690,884],[748,934],[743,971],[691,947],[650,912]], color: '#47323a' },
         ],
       },
     },
-    part('ahoge', 'body', [395,170,240,152], ahoge, { pivot: point([595,308]), sway: { amp: 2, speed: 0.5 } }),
-    { ...part('armL', 'arm', [405,690,154,216], armL, { pivot: point([539,712]) }), image: { src: 'character.png', crop: [405,690,154,216], polygon: armL, matte: 'light' } },
-    { ...part('armR', 'arm', [618,690,150,216], armR, { pivot: point([645,712]) }), image: { src: 'character.png', crop: [618,690,150,216], polygon: armR, matte: 'light' } },
-    part('eyeL', 'eye', [445,524,102,95], eyeL, { gaze: 0.08 }),
-    part('eyeR', 'eye', [631,524,100,95], eyeR, { gaze: 0.08 }),
+    part('ahoge', 'body', [330,23,295,192], ahoge, { pivot: point([550,202]), sway: { amp: 1.3, speed: 0.5 } }),
+    part('armL', 'arm', [287,660,200,312], armL, { pivot: point([466,688]) }),
+    part('armR', 'arm', [593,660,207,315], armR, { pivot: point([618,688]) }),
+    part('eyeL', 'eye', [372,462,125,98], eyeL, {
+      gaze: 0.07,
+      closedImage: {
+        src: ATLAS, crop: [432,425,32,25],
+        polygon: [[434,436],[439,435],[442,433],[451,432],[458,434],[461,437],[461,441],
+          [456,441],[451,439],[446,439],[441,441],[437,444],[434,443]],
+      },
+    }),
+    part('eyeR', 'eye', [583,462,130,98], eyeR, {
+      gaze: 0.07,
+      closedImage: {
+        src: ATLAS, crop: [482,425,34,25],
+        polygon: [[485,437],[489,433],[495,432],[503,432],[509,434],[513,437],[515,440],
+          [514,444],[509,443],[504,441],[498,439],[492,439],[487,442],[485,441]],
+      },
+    }),
   ],
 };
-const out = fileURLToPath(new URL('../../skins/miss-claude/skin.json', import.meta.url));
-fs.writeFileSync(out, `${JSON.stringify(skin, null, 2)}\n`);
-console.log('Generated skins/miss-claude/skin.json (original-art sprite rig)');
+writeSkin(skin, new URL('../../skins/miss-claude/', import.meta.url));

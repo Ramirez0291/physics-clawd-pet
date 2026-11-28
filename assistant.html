@@ -8,16 +8,17 @@
   </head>
   <body>
     <div class="tab-bar">
-      <nav class="tabs track" role="tablist">
-        <button role="tab" data-tab="todo" data-t="tabTodo"></button>
-        <button role="tab" data-tab="calendar" data-t="tabCalendar"></button>
-        <button role="tab" data-tab="remind" data-t="tabRemind"></button>
-        <button role="tab" data-tab="claude" title="Claude Code / Codex / DeepSeek Harness / Antigravity">Agent</button>
+      <nav class="tabs track" role="tablist" aria-label="小助手分页">
+        <button id="tab-btn-todo" type="button" role="tab" data-tab="todo" data-t="tabTodo" aria-selected="true"></button>
+        <button id="tab-btn-calendar" type="button" role="tab" data-tab="calendar" data-t="tabCalendar" aria-selected="false" tabindex="-1"></button>
+        <button id="tab-btn-remind" type="button" role="tab" data-tab="remind" data-t="tabRemind" aria-selected="false" tabindex="-1"></button>
+        <button id="tab-btn-claude" type="button" role="tab" data-tab="claude" aria-selected="false" tabindex="-1" title="Claude Code / Codex / DeepSeek Harness / Antigravity">Agent</button>
       </nav>
+      <button id="openDebug" type="button" class="quiet" data-t="openDebug"></button>
     </div>
 
     <main>
-      <section id="tab-todo" hidden>
+      <section id="tab-todo" role="tabpanel" aria-labelledby="tab-btn-todo">
         <form id="todoForm" class="add-row grid4">
           <input id="todoText" class="span4" type="text" maxlength="200" autocomplete="off" data-t-placeholder="todoPlaceholder" />
           <input id="todoDue" class="span3" type="datetime-local" data-t-title="dueTitle" />
@@ -32,7 +33,7 @@
         </details>
       </section>
 
-      <section id="tab-calendar" hidden>
+      <section id="tab-calendar" role="tabpanel" aria-labelledby="tab-btn-calendar" hidden>
         <div class="box">
         <h2 data-t="sources"></h2>
         <ul id="sourceList" class="list"></ul>
@@ -63,7 +64,7 @@
         </div>
       </section>
 
-      <section id="tab-remind" hidden>
+      <section id="tab-remind" role="tabpanel" aria-labelledby="tab-btn-remind" hidden>
         <div class="box">
         <h2><label class="switch"><input id="chimeOn" type="checkbox" /> <span data-t="chime"></span></label></h2>
         <div class="settings">
@@ -94,10 +95,26 @@
         </div>
       </section>
 
-      <section id="tab-claude" hidden>
-        <label class="grid4"><span class="field-label" data-t="ccProvider"></span>
-          <select id="ccProvider" class="span3"><option value="claude">Claude Code</option><option value="codex">Codex</option><option value="dsh">DeepSeek Harness</option><option value="agy">Antigravity</option></select>
-        </label>
+      <section id="tab-claude" role="tabpanel" aria-labelledby="tab-btn-claude" hidden>
+        <div id="ccMatrix" class="cc-matrix" role="group" aria-labelledby="ccMatrixLabel">
+          <span id="ccMatrixLabel" class="sr-only" data-t="ccProvider"></span>
+          <button type="button" class="cc-card" data-provider="claude" aria-pressed="true">
+            <span class="cc-card-name">Claude Code</span>
+            <span class="cc-card-badge" data-provider-badge="claude">…</span>
+          </button>
+          <button type="button" class="cc-card" data-provider="codex" aria-pressed="false">
+            <span class="cc-card-name">Codex</span>
+            <span class="cc-card-badge" data-provider-badge="codex">…</span>
+          </button>
+          <button type="button" class="cc-card" data-provider="dsh" aria-pressed="false">
+            <span class="cc-card-name">DeepSeek</span>
+            <span class="cc-card-badge" data-provider-badge="dsh">…</span>
+          </button>
+          <button type="button" class="cc-card" data-provider="agy" aria-pressed="false">
+            <span class="cc-card-name">Antigravity</span>
+            <span class="cc-card-badge" data-provider-badge="agy">…</span>
+          </button>
+        </div>
         <div class="box">
         <h2 id="ccLink" data-t="ccLink"></h2>
         <p id="ccState" class="cc-state"></p>

@@ -133,8 +133,8 @@ describe.each(SKINS.map((s) => [s.id, s] as const))('皮肤 %s', (_id, skin) => 
       return;
     }
     const blush = pose.props.filter((p) => p.rgba === BLUSH);
-    expect(blush.length).toBe(2);
     const eyes = skin.parts.filter((part) => part.role === 'eye');
+    expect(blush.length).toBe(eyes.length);
     for (const [i, b] of blush.entries()) {
       const eyeBottom = eyes[i].rect[1] + eyes[i].rect[3];
       expect(b.y).toBeGreaterThanOrEqual(eyeBottom);

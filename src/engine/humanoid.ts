@@ -19,7 +19,10 @@ export function adaptHumanoidPose(pet: Pet, skin: Skin, pose: Pose): Pose {
     case 'idle':
       if (pet.taDa > 0 && skin.motions?.celebrate) motion = 'celebrate';
       else if (pet.dizzy > 0 && skin.motions?.wince) motion = 'wince';
-      else if (pet.t % 4.2 > 4.05) motion = 'blink';
+      else if (pet.t % 4.2 > 4.05) {
+        if (skin.motions?.blink) motion = 'blink';
+        else pose.blink = true;
+      }
       else if (pet.cursor && pet.side === 'floor') {
         const dx = pet.cursor.x - pet.pos.x;
         const dy = pet.cursor.y - pet.pos.y;
@@ -31,6 +34,10 @@ export function adaptHumanoidPose(pet: Pet, skin: Skin, pose: Pose): Pose {
       motion = pet.stockMood > 0.25 && skin.motions?.stockWin ? 'stockWin' : 'laptop';
       break;
     case 'coin': motion = 'coin'; break;
+    case 'guard':
+      motion = pet.guardBlockedAt === null ? 'guard' : 'guardSpent';
+      if (pet.guardBlockedAt !== null) pose.motionTime = t - pet.guardBlockedAt;
+      break;
     case 'walk':
       motion = 'walk';
       pose.torso.dy = -Math.abs(Math.sin(phase)) * 0.14;
@@ -82,8 +89,13 @@ export function adaptHumanoidPose(pet: Pet, skin: Skin, pose: Pose): Pose {
       else if (t / Math.max(0.01, pet.modeDuration) < 0.7) motion = 'land';
       break;
     case 'stretch': motion = 'stretch'; break;
-    case 'zap': motion = 'air'; break;
-    case 'knock': arm((side) => -side * 0.15); break;
+    case 'zap': motion = skin.motions?.zap ? 'zap' : skin.motions?.wince ? 'wince' : 'air'; break;
+    case 'shove': motion = skin.motions?.shove ? 'shove' : 'celebrate'; break;
+    case 'pout': motion = skin.motions?.pout ? 'pout' : 'wince'; break;
+    case 'highFive': motion = skin.motions?.highFive ? 'highFive' : 'celebrate'; break;
+    case 'gossip': motion = skin.motions?.gossip ? 'gossip' : 'think'; break;
+    case 'carry': motion = skin.motions?.carry ? 'carry' : 'walk'; break;
+    case 'knock': motion = skin.motions?.pout ? 'pout' : undefined; arm((side) => -side * 0.15); break;
     case 'sweep': arm((side) => -side * 0.35 + pet.dir * 0.15); break;
   }
   // 响应真实窗口运动，优先于安静的小动作；提醒、摸摸、被抓取仍由用户控制。

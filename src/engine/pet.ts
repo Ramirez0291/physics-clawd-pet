@@ -51,10 +51,23 @@ export type Mode =
   | 'coin' // 掏出 token 金币吃掉
   | 'read' // 安静读书
   | 'write' // 写笔记
+  | 'guard' // 举盾准备抵住窗口的急停
   | 'think' // 托腮思考
   | 'perch' // 坐在窗口标题栏晃腿
   | 'peek' // 走到窗口边缘探头
   | 'hop' // 跳窗前蓄力
+  | 'banana' // 掏出 Nano Banana 大香蕉顶头上再吃掉
+  | 'alchemy' // 搓碳原子轨道 & 丢元素周期表
+  | 'scroll' // 滚出百万 Token 拖地超长卷轴
+  | 'mcp' // 掏出 Google 全家桶哗啦撒一地
+  | 'ponder' // 84秒极限憋大招（呼吸黑球 + 读条）
+  | 'spout' // 小蓝鲸头顶喷水柱
+  | 'dive' // 深度求索：一猛子扎进地底只露出鲸鱼尾巴狂甩，再破水而出
+  | 'shove' // 多宠互动：铁山靠 / 屁股把对方顶下窗台
+  | 'pout' // 多宠互动：鼓腮帮子吃醋跺脚
+  | 'highFive' // 多宠互动：面对面跃起击掌
+  | 'gossip' // 多宠互动：捧茶吃瓜 / 指指点点看别人写码
+  | 'carry' // 多宠互动：抱着上下文卷轴跨窗口跑腿
   | 'chime' // 整点报时：举着铃铛摇，几点摇几下
   | 'stretch' // 提醒休息：伸个大懒腰
   | 'sign' // 日程/待办：跑到屏幕中间举牌子
@@ -65,19 +78,54 @@ export type Mode =
   | 'clip'; // 播片：一段画好的 GIF 顶替程序化的样子（见 render/clips.ts）
 
 /** 发呆时会随机做的小动作。皮肤在 skin.json 的 actions 里挑自己会做哪些。 */
-export type Activity = 'laptop' | 'stocks' | 'coin' | 'read' | 'write' | 'think' | 'perch' | 'peek' | 'hop';
-export const ACTIVITIES: readonly Activity[] = ['laptop', 'stocks', 'coin', 'read', 'write', 'think', 'perch', 'peek', 'hop'];
+export type Activity =
+  | 'laptop' | 'stocks' | 'coin' | 'read' | 'write' | 'guard' | 'think' | 'perch' | 'peek' | 'hop'
+  | 'banana' | 'alchemy' | 'scroll' | 'mcp' | 'ponder' | 'spout' | 'dive';
+export const ACTIVITIES: readonly Activity[] = [
+  'laptop', 'stocks', 'coin', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'hop',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+];
 /** 皮肤没写 actions 时会做的 */
 export const DEFAULT_ACTIVITIES: readonly Activity[] = ['laptop', 'stocks', 'coin'];
 /** 随机挑小动作时的权重 */
-const ACTIVITY_WEIGHT: Record<Activity, number> = { laptop: 0.4, stocks: 0.3, coin: 0.3, read: 0.35, write: 0.35, think: 0.2, perch: 0.5, peek: 0.35, hop: 0.2 };
-const SEATED_ACTIVITIES: ReadonlySet<Activity> = new Set(['laptop', 'stocks', 'read', 'write']);
+const ACTIVITY_WEIGHT: Record<Activity, number> = {
+  laptop: 0.4, stocks: 0.3, coin: 0.3, read: 0.35, write: 0.35, guard: 0.1, think: 0.2, perch: 0.5, peek: 0.35, hop: 0.2,
+  banana: 0.4, alchemy: 0.35, scroll: 0.35, mcp: 0.35, ponder: 0.4, spout: 0.35, dive: 0.65,
+};
+const FLOOR_ACTIVITIES: ReadonlySet<Activity> = new Set([
+  'laptop', 'stocks', 'read', 'write', 'guard', 'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+]);
 
 /** 玩电脑类的小动作（电脑摆在 dir 那一侧的地上） */
 export const LAPTOP_MODES: ReadonlySet<Mode> = new Set(['laptop', 'stocks']);
 /** 吃TOKEN的时间轴（秒）：掏出 → 举起欣赏 → 三口吃掉 → 回味 */
 export const COIN_TIME = 3.3;
 export const COIN_BITES = [1.35, 1.8, 2.25];
+export const BANANA_TIME = 3.4;
+export const BANANA_BITES = [1.85, 2.35];
+export const ALCHEMY_TIME = 4.0;
+export const ALCHEMY_THROW = 2.8;
+export const SCROLL_TIME = 5.2;
+export const MCP_TIME = 3.6;
+export const PONDER_TIME = 4.4;
+export const PONDER_DING = 3.4;
+export const SPOUT_TIME = 3.2;
+export const DIVE_TIME = 4.6;
+export const DIVE_PLUNGE = 0.45;
+export const DIVE_BREACH = 3.55;
+const GUARD_TIME = 3.6;
+export const GUARD_READY = 0.4;
+const ACTIVITY_DURATION: Partial<Record<Activity, number>> = {
+  coin: COIN_TIME,
+  guard: GUARD_TIME,
+  banana: BANANA_TIME,
+  alchemy: ALCHEMY_TIME,
+  scroll: SCROLL_TIME,
+  mcp: MCP_TIME,
+  ponder: PONDER_TIME,
+  spout: SPOUT_TIME,
+  dive: DIVE_TIME,
+};
 /** 股价历史长度（= 屏幕上的 K 线列数） */
 export const STOCK_LEN = 20;
 
@@ -176,7 +224,10 @@ export type PetEvent =
   | { type: 'poof'; x: number; y: number }
   | { type: 'magic'; x: number; y: number }
   | { type: 'charge'; x: number; y: number }
-  | { type: 'boom'; x: number; y: number; big: boolean };
+  | { type: 'boom'; x: number; y: number; big: boolean }
+  | { type: 'mcp'; x: number; y: number; floorY: number }
+  | { type: 'elements'; x: number; y: number; floorY: number }
+  | { type: 'spout'; x: number; y: number; floorY: number };
 
 /** 一次投掷的初始条件，用于"重放上次投掷"做 A/B 对比 */
 export interface LaunchState {
@@ -206,6 +257,8 @@ export const NORMAL: Record<Side, Vec2> = {
 
 const GROUNDED: ReadonlySet<Mode> = new Set([
   'perch', 'peek', 'hop',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+  'shove', 'pout', 'highFive', 'gossip', 'carry',
   'idle',
   'walk',
   'land',
@@ -219,6 +272,7 @@ const GROUNDED: ReadonlySet<Mode> = new Set([
   'coin',
   'read',
   'write',
+  'guard',
   'think',
   'chime',
   'stretch',
@@ -230,11 +284,16 @@ const GROUNDED: ReadonlySet<Mode> = new Set([
   'magic',
 ]);
 /** 这些状态下光标在头顶来回蹭就算摸摸 */
-const RUBBABLE: ReadonlySet<Mode> = new Set(['idle', 'walk', 'land', 'petted', 'laptop', 'stocks', 'coin', 'read', 'write', 'think', 'perch', 'peek', 'hop']);
+const RUBBABLE: ReadonlySet<Mode> = new Set([
+  'idle', 'walk', 'land', 'petted', 'laptop', 'stocks', 'coin', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'hop',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive', 'pout', 'gossip',
+]);
 /** 这些状态下挡住输入框会主动让开 */
 const AVOIDING: ReadonlySet<Mode> = new Set([
   'perch', 'peek', 'hop',
-  'read', 'write', 'think',
+  'read', 'write', 'guard', 'think',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+  'pout', 'gossip',
   'idle',
   'walk',
   'laptop',
@@ -248,7 +307,9 @@ const AVOIDING: ReadonlySet<Mode> = new Set([
 /** 这些状态可以马上被提醒动作打断；其他状态（飞着、被拎着、落地硬直）等站稳了再做 */
 const CUEABLE: ReadonlySet<Mode> = new Set([
   'perch', 'peek',
-  'read', 'write', 'think',
+  'read', 'write', 'guard', 'think',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+  'shove', 'pout', 'highFive', 'gossip', 'carry',
   'idle',
   'walk',
   'petted',
@@ -330,6 +391,8 @@ export class Pet {
   lean = 0;
   /** 由皮肤显式启用的窗口玩法；普通宠物保持原来的物理行为。 */
   windowPlay = false;
+  /** 本次举盾挡住急停时的动作时间。用于消耗这一格防守，并播放盾面闪光。 */
+  guardBlockedAt: number | null = null;
   windowStumbleUntil = 0;
   windowDropUntil = 0;
   windowLeapUntil = 0;
@@ -362,6 +425,9 @@ export class Pet {
   attentive = false;
   /** Claude Code 正在干什么（见 setAgentMood） */
   agentMood: AgentMood = 'idle';
+  /** Context 膨胀肥胖度（0..1）：会话工具轮数越多越吃撑圆润，压缩上下文后噗地瘦回原形 */
+  bloat = 0;
+  private targetBloat = 0;
   /** 正在播的片（mode 为 'clip' 时有效） */
   clip: string | null = null;
   /** 魔法：魔杖指的角度（见 wandGeom），以及激光打到哪儿（没在放激光为 null） */
@@ -587,6 +653,22 @@ export class Pet {
     return this.startActivity(m);
   }
 
+  /** 多宠剧场互动动作（铁山靠推窗、鼓脸吃醋、击掌、吃瓜指点、抱文件跑腿） */
+  social(m: 'shove' | 'pout' | 'highFive' | 'gossip' | 'carry', duration: number, dir?: 1 | -1): boolean {
+    if (this.side !== 'floor' || !CUEABLE.has(this.mode) || this.fleeing) return false;
+    if (dir !== undefined) this.dir = dir;
+    this.bites = 0;
+    this.setMode(m, duration);
+    return true;
+  }
+
+  /** 设置 Context 膨胀程度（0..1）；骤降时冒一团小烟庆祝瘦身 */
+  setBloat(v: number) {
+    const next = clamp(v, 0, 1);
+    if (this.bloat - next >= 0.3) this.poofBody();
+    this.targetBloat = next;
+  }
+
   get canWindowHop(): boolean {
     return this.windowPlay && this.side === 'floor' && RUBBABLE.has(this.mode) && this.mode !== 'hop' && this.reachablePlatforms().length > 0;
   }
@@ -632,6 +714,10 @@ export class Pet {
     if (this.modeDuration >= UNTIL_DONE) {
       if (this.mode === 'laptop' && m !== 'working') this.modeDuration = this.modeTime + 0.45;
       if (this.mode === 'sweep' && m !== 'compacting') this.setMode('idle', 0.3);
+      if (this.mode === 'dive' && m !== 'thinking') {
+        this.modeTime = DIVE_BREACH;
+        this.modeDuration = DIVE_TIME;
+      }
     }
     // 发呆、散步中：马上换成新状态该做的事
     if (m !== 'idle') {
@@ -650,6 +736,10 @@ export class Pet {
       this.bites = 0;
       this.dir = this.laptopSide();
       this.setMode('sweep', UNTIL_DONE);
+      return;
+    }
+    if (this.side === 'floor' && this.agentMood === 'thinking' && this.startActivity('dive')) {
+      this.modeDuration = UNTIL_DONE;
       return;
     }
     // 在思考，或者在墙上做不了：原地等，过会儿再看
@@ -1008,6 +1098,7 @@ export class Pet {
     }
     if (this.taDa > 0) this.taDa -= dt;
     if (this.mode !== 'held' && this.dizzy > 0) this.dizzy = Math.max(0, this.dizzy - dt);
+    this.bloat += (this.targetBloat - this.bloat) * approach(4, dt);
 
     // 果冻弹簧（半隐式欧拉）
     this.squashVel += (-T.squashStiffness * this.squash - T.squashDamping * this.squashVel) * dt;
@@ -1050,6 +1141,7 @@ export class Pet {
         break;
       case 'idle':
       case 'walk':
+      case 'carry':
         this.stepSurface(dt);
         break;
       case 'petted':
@@ -1060,9 +1152,21 @@ export class Pet {
       case 'coin':
       case 'read':
       case 'write':
+      case 'guard':
       case 'think':
       case 'perch':
       case 'peek':
+      case 'banana':
+      case 'alchemy':
+      case 'scroll':
+      case 'mcp':
+      case 'ponder':
+      case 'spout':
+      case 'dive':
+      case 'shove':
+      case 'pout':
+      case 'highFive':
+      case 'gossip':
         this.stepActivity(dt);
         break;
       case 'hop':
@@ -1100,6 +1204,7 @@ export class Pet {
     this.mode = m;
     this.modeTime = 0;
     this.modeDuration = duration;
+    this.guardBlockedAt = null;
     if (m !== 'hop') this.plannedLeap = null;
     if (m !== 'peek') this.peekApproaching = false;
     if (m === 'air' || m === 'held') {
@@ -1136,6 +1241,17 @@ export class Pet {
     const slip = Math.abs(c.vx - vp.x);
     const lift = c.vy - vp.y;
     if (slip > T.flingSlip || lift > T.flingLift) {
+      if (this.mode === 'guard' && this.modeTime >= GUARD_READY && this.modeTime < this.modeDuration && this.guardBlockedAt === null
+        && lift <= T.flingLift && slip <= T.flingSlip * 1.9) {
+        // 一次举盾抵住一次横向急停，超出范围还是沿原来的弹道甩飞。
+        this.guardBlockedAt = this.modeTime;
+        this.modeDuration = Math.max(this.modeDuration, this.modeTime + 0.55);
+        this.windowStumbleUntil = 0;
+        vp.x = c.vx;
+        this.lean = 0;
+        this.events.push({ type: 'spark', x: this.pos.x + this.halfW * 0.6, y: this.pos.y });
+        return false;
+      }
       const vx = vp.x * T.flingBoost;
       let vy = vp.y * T.flingBoost;
       if (slip > T.flingSlip) vy = Math.min(vy, -T.flingHop);
@@ -1502,9 +1618,11 @@ export class Pet {
       }
     }
 
-    if (this.mode === 'walk') {
+    if (this.mode === 'walk' || this.mode === 'carry') {
       const hurry = this.fleeing || this.seeking;
-      const speed = (this.side === 'floor' ? T.walkSpeed : T.climbSpeed) * (hurry ? T.fleeSpeedMul : 1);
+      const carryBoost = this.mode === 'carry' ? 1.32 : 1;
+      const bloatSlow = 1 - this.bloat * 0.34;
+      const speed = (this.side === 'floor' ? T.walkSpeed : T.climbSpeed) * (hurry ? T.fleeSpeedMul : carryBoost * bloatSlow);
       const [lo, hi] = this.sRange();
       const s = this.sOf(this.side) + this.dir * speed * dt;
       const next = this.surfacePos(this.side, clamp(s, lo, hi));
@@ -1795,9 +1913,10 @@ export class Pet {
     const T = this.tuning;
     const onFloor = this.side === 'floor';
     const can = (a: Activity) => {
-      if (!this.actions.has(a) || (!onFloor && SEATED_ACTIVITIES.has(a))) return false;
+      if (!this.actions.has(a) || (!onFloor && FLOOR_ACTIVITIES.has(a))) return false;
       if (a === 'hop') return this.windowPlay && onFloor && this.mode !== 'hop' && this.reachablePlatforms().length > 0;
       if (a === 'perch' || a === 'peek') return this.windowPlay && onFloor && !!this.support && this.support.x1 - this.support.x0 > this.halfW * 2 + 20;
+      if (a === 'guard') return this.mode !== 'guard';
       return true;
     };
     let m = want;
@@ -1820,12 +1939,11 @@ export class Pet {
       }
       this.stockMood = 0;
       this.stockTick = 0.6;
+    } else if (m === 'scroll' || m === 'alchemy' || m === 'mcp') {
+      this.dir = this.laptopSide();
     }
     this.bites = 0;
-    const duration =
-      m === 'coin'
-        ? COIN_TIME
-        : rand(T.laptopMin, Math.max(T.laptopMin, T.laptopMax), this.rng);
+    const duration = ACTIVITY_DURATION[m] ?? rand(T.laptopMin, Math.max(T.laptopMin, T.laptopMax), this.rng);
     this.setMode(m, duration);
     if (m === 'perch') this.modeDuration = rand(5, 9, this.rng);
     if (m === 'peek') {
@@ -1874,15 +1992,111 @@ export class Pet {
       }
     }
     if (this.mode === 'stocks') this.tickStock(dt);
-    if (this.mode === 'coin') {
-      while (this.bites < COIN_BITES.length && this.modeTime >= COIN_BITES[this.bites]) {
+    if (this.mode === 'coin' || this.mode === 'banana') {
+      const schedule = this.mode === 'banana' ? BANANA_BITES : COIN_BITES;
+      while (this.bites < schedule.length && this.modeTime >= schedule[this.bites]) {
         this.bites++;
-        // 咬一口：身体一缩，金屑往外蹦
+        // 咬一口：身体一缩，金屑/香蕉屑往外蹦
         const n = NORMAL[this.side];
         this.squashAngle = Math.atan2(n.y, n.x);
         this.squash = Math.max(this.squash, 0.14);
         this.squashVel = 0;
         this.events.push({ type: 'chomp', x: this.pos.x, y: this.pos.y, nx: n.x, ny: n.y });
+      }
+    } else if (this.mode === 'alchemy') {
+      const floorY = this.pos.y + this.halfH;
+      if (this.modeTime < ALCHEMY_THROW) {
+        while (this.modeTime >= (this.bites + 1) * 0.28 && this.bites < 8) {
+          this.bites++;
+          this.events.push({
+            type: 'charge',
+            x: this.pos.x + this.dir * this.halfW * 0.55,
+            y: this.pos.y - this.halfH * 0.25,
+          });
+        }
+      } else if (this.bites < 99) {
+        this.bites = 99;
+        const tx = this.pos.x + this.dir * this.halfW * 1.45;
+        const ty = this.pos.y - this.halfH * 0.15;
+        this.squashAngle = -Math.PI / 2;
+        this.squash = Math.max(this.squash, 0.18);
+        this.events.push({ type: 'elements', x: tx, y: ty, floorY });
+        this.events.push({ type: 'boom', x: tx, y: ty, big: false });
+      }
+    } else if (this.mode === 'mcp') {
+      const floorY = this.pos.y + this.halfH;
+      if (this.modeTime >= 0.85 && this.modeTime < 2.55) {
+        while (this.modeTime >= 0.85 + this.bites * 0.22) {
+          this.bites++;
+          this.squashAngle = -Math.PI / 2;
+          this.squash = Math.max(this.squash, 0.1);
+          this.events.push({
+            type: 'mcp',
+            x: this.pos.x + this.dir * this.halfW * 0.4,
+            y: this.pos.y - this.halfH * 0.55,
+            floorY,
+          });
+        }
+      }
+    } else if (this.mode === 'ponder') {
+      if (this.modeTime < PONDER_DING) {
+        while (this.modeTime >= (this.bites + 1) * 0.38 && this.bites < 8) {
+          this.bites++;
+          this.events.push({ type: 'charge', x: this.pos.x, y: this.pos.y - this.halfH * 0.4 });
+        }
+      } else if (this.bites < 99) {
+        this.bites = 99;
+        this.taDa = 0.9;
+        this.squashAngle = -Math.PI / 2;
+        this.squash = Math.min(this.squash, -0.18);
+        this.events.push({ type: 'ding', x: this.pos.x, y: this.pos.y - this.halfH * 1.2, nx: 0, ny: -1 });
+        this.events.push({ type: 'poof', x: this.pos.x, y: this.pos.y - this.halfH * 0.3 });
+      }
+    } else if (this.mode === 'spout') {
+      const floorY = this.pos.y + this.halfH;
+      while (this.modeTime >= 0.3 + this.bites * 0.18 && this.modeTime < 2.65) {
+        this.bites++;
+        this.events.push({
+          type: 'spout',
+          x: this.pos.x,
+          y: this.pos.y - this.halfH * 0.95,
+          floorY,
+        });
+      }
+    } else if (this.mode === 'dive') {
+      const floorY = this.pos.y + this.halfH;
+      // 入水那一下溅起一圈水花泡沫
+      if (this.bites === 0 && this.modeTime >= DIVE_PLUNGE) {
+        this.bites = 1;
+        this.squashAngle = -Math.PI / 2;
+        this.squash = Math.max(this.squash, 0.22);
+        this.events.push({ type: 'spout', x: this.pos.x, y: floorY - 4, floorY });
+        this.events.push({ type: 'impact', tier: 'bounce', x: this.pos.x, y: floorY, nx: 0, ny: -1, speed: 600 });
+      }
+      // 破土跃出那一下喷水柱 + 叮的一声捞出宝藏！
+      const breaching = this.modeDuration < 1e5 && this.modeTime >= DIVE_BREACH;
+      if (breaching && this.bites < 2) {
+        this.bites = 2;
+        this.taDa = 0.85;
+        this.squashAngle = -Math.PI / 2;
+        this.squash = Math.min(this.squash, -0.22);
+        this.events.push({ type: 'spout', x: this.pos.x, y: floorY - 6, floorY });
+        this.events.push({ type: 'ding', x: this.pos.x, y: this.pos.y - this.halfH, nx: 0, ny: -1 });
+      }
+    } else if (this.mode === 'pout') {
+      while (this.modeTime >= 0.35 + this.bites * 0.45 && this.bites < 4) {
+        this.bites++;
+        this.squashAngle = -Math.PI / 2;
+        this.squash = Math.max(this.squash, 0.14);
+        this.events.push({
+          type: 'impact',
+          tier: 'soft',
+          x: this.pos.x,
+          y: this.pos.y + this.halfH,
+          nx: 0,
+          ny: -1,
+          speed: 380,
+        });
       }
     }
     if (this.modeTime < this.modeDuration) return;

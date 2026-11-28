@@ -31,9 +31,10 @@ import { Bubbles } from './bubbles';
 import { ClaudeLink } from './claude';
 import { Companion } from './companion';
 import { Minis } from './minis';
+import { FactionSquad, type SquadRosterItem } from './squad';
 
 /** 这些状态下动作幅度小，可以降帧省电 */
-const CALM_MODES = new Set(['idle', 'walk', 'laptop', 'stocks', 'coin', 'sign', 'read', 'write', 'think', 'perch', 'peek']);
+const CALM_MODES = new Set(['idle', 'walk', 'laptop', 'stocks', 'coin', 'sign', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'scroll', 'gossip']);
 
 /** 固定物理步长：与显示器刷新率无关 */
 const STEP = 1 / 120;
@@ -72,6 +73,9 @@ export interface Telemetry {
   /** 正在输入的输入框 [left, top, right, bottom]，没有为 null */
   input: [number, number, number, number] | null;
   fleeing: boolean;
+  /** 当前同屏驻场的搭档花名册与子代理数量 */
+  squad: SquadRosterItem[];
+  minis: number;
 }
 
 /** 窗口顶边至少这么长（CSS 像素）才算能站，和原生侧一致 */
@@ -124,6 +128,13 @@ async function main() {
     dpr: window.devicePixelRatio || 1,
     particles: !!tuning.particles,
   }));
+  /** 多阵营同屏驻场伙伴（支持像素四神兽与拟人组自动/手动集结互殴） */
+  const squad = new FactionSquad(
+    pet,
+    () => skin,
+    particles,
+    () => ({ dpr: window.devicePixelRatio || 1, particles: !!tuning.particles }),
+  );
   /** 当前皮肤解码好了的播片（解码是异步的，没解好的点了也不播） */
   let clips = new Map<string, Clip>();
   const loadClips = () => {
@@ -147,6 +158,7 @@ async function main() {
     loadClips();
     pet.setGrid(skin.grid, { pixelArt: skin.pixelArt, actions: skin.actions, windowPlay: skin.windowPlay });
     minis.restyle();
+    squad.restyle();
   };
   applySkin();
   const sampler = new VelocitySampler();
@@ -172,7 +184,7 @@ async function main() {
 
   // 开场：从天上掉下来
   pet.dropFrom(window.innerWidth * 0.5, window.innerHeight * 0.1);
-  if (import.meta.env.DEV) Object.assign(window, { __clawd: { pet, particles, renderer, minis } });
+  if (import.meta.env.DEV) Object.assign(window, { __clawd: { pet, particles, renderer, minis, squad } });
 
   // ---------- 桌面：屏幕、窗口平台、脚下窗口追踪、全屏免打扰 ----------
 
@@ -246,6 +258,7 @@ async function main() {
       displayCenter.y = displayCenter.y * k + dy;
       pet.remap(k, dx, dy);
       minis.remap(k, dx, dy);
+      squad.remap(k, dx, dy);
       particles.clear();
       rawPlatforms = rawPlatforms.map((p) => ({ ...p, x0: p.x0 * k + dx, x1: p.x1 * k + dx, y: p.y * k + dy }));
       carrierLatest = null;
@@ -278,6 +291,7 @@ async function main() {
   host.onCarrier((s) => {
     if (s.gone) {
       pet.carrierGone(s.id);
+      squad.carrierGone(s.id);
       if (trackedId === s.id) carrierLatest = null;
       return;
     }
@@ -305,7 +319,7 @@ async function main() {
   const bubbles = new Bubbles(pet, () => renderer.hitRect(0), () => dndHidden, () => pet.screen);
   const companion = new Companion(bus, pet, bubbles);
   void companion.start();
-  new ClaudeLink(bus, pet, bubbles, minis, () => companion.data.claude).start();
+  new ClaudeLink(bus, pet, bubbles, minis, () => companion.data.claude, squad).start();
 
   // ---------- 万圣节彩蛋：10 月 31 日，闲着的时候时不时戴上魔法帽放激光，或者披床单扮鬼 ----------
 
@@ -318,24 +332,40 @@ async function main() {
     else pet.cue('magic');
   }, 30_000);
 
-  // ---------- 鼠标 ----------
+  // ---------- 鼠标（支持主宠与所有驻场阵营伙伴独立抓取、抛掷、右键面板） ----------
 
-  let drag: { id: number; downAt: number; x0: number; y0: number; moved: number } | null = null;
+  let drag: { pet: Pet; id: number; downAt: number; x0: number; y0: number; moved: number } | null = null;
+  const pickPetAt = (x: number, y: number): Pet | null => {
+    const pad = tuning.hitPadding;
+    const peers = squad.peers;
+    for (let i = peers.length - 1; i >= 0; i--) {
+      if (renderer.hitTestFor(peers[i], x, y, pad)) return peers[i];
+    }
+    return renderer.hitTest(x, y, pad) ? pet : null;
+  };
 
   canvas.addEventListener('contextmenu', (e) => {
-    if (!isTauri || drag || !renderer.hitTest(e.clientX, e.clientY, tuning.hitPadding)) return;
+    if (!isTauri || drag || !pickPetAt(e.clientX, e.clientY)) return;
     e.preventDefault();
     void openDebugPanel().catch((error) => console.error('Could not open the tuning panel', error));
   });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || drag) return;
-    if (!renderer.hitTest(e.clientX, e.clientY, tuning.hitPadding)) return;
+    if (drag) return;
+    const target = pickPetAt(e.clientX, e.clientY);
+    if (!target) return;
+    // 中键或 Alt+左键点驻场搭档：直接让这只搭档蹦跳退场回家！
+    if (target !== pet && (e.button === 1 || (e.button === 0 && e.altKey))) {
+      e.preventDefault();
+      squad.dismissPet(target);
+      return;
+    }
+    if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { id: e.pointerId, downAt: e.timeStamp, x0: e.clientX, y0: e.clientY, moved: 0 };
+    drag = { pet: target, id: e.pointerId, downAt: e.timeStamp, x0: e.clientX, y0: e.clientY, moved: 0 };
     sampler.clear();
     sampler.add(e.timeStamp, e.clientX, e.clientY);
-    pet.grab(e.clientX, e.clientY);
+    target.grab(e.clientX, e.clientY);
     host.setDragging(true);
     canvas.style.cursor = 'grabbing';
   });
@@ -346,7 +376,7 @@ async function main() {
     for (const ce of coalesced.length ? coalesced : [e]) sampler.add(ce.timeStamp, ce.clientX, ce.clientY);
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
     const v = sampler.velocity(e.timeStamp, 50);
-    pet.moveHold(e.clientX, e.clientY, v.x, v.y);
+    drag.pet.moveHold(e.clientX, e.clientY, v.x, v.y);
   });
 
   const endDrag = (e: PointerEvent) => {
@@ -355,8 +385,9 @@ async function main() {
     // 松手前已经停住 → 只是放下，不是甩
     const v = sampler.idleMs(now) > 50 ? { x: 0, y: 0 } : sampler.velocity(now, tuning.throwWindowMs);
     const isClick = now - drag.downAt < 220 && drag.moved < 6;
+    const heldPet = drag.pet;
     drag = null;
-    pet.release(v.x, v.y, isClick);
+    heldPet.release(v.x, v.y, isClick);
     host.setDragging(false);
     canvas.style.cursor = '';
   };
@@ -406,6 +437,13 @@ async function main() {
         pet.placeOnFloor((s.left + s.right) / 2, (s.top + s.bottom) / 2);
         break;
       }
+      case 'dismiss-extras':
+        squad.clear();
+        minis.clear();
+        break;
+      case 'squad-dismiss':
+        if (msg.arg) squad.dismiss(msg.arg);
+        break;
       case 'next-screen': {
         // 调试：从下一块屏幕上空掉下来
         const s = world[(world.indexOf(scr) + 1) % world.length];
@@ -443,6 +481,14 @@ async function main() {
           minis.spawn(`debug-${performance.now()}`);
         } else if (msg.arg === 'mini-clear') {
           minis.clear();
+        } else if (msg.arg === 'squad-one') {
+          squad.summonPartner();
+        } else if (msg.arg === 'squad-all') {
+          squad.summonAll();
+        } else if (msg.arg === 'squad-delivery') {
+          squad.triggerDelivery();
+        } else if (msg.arg === 'squad-clear') {
+          squad.clear();
         } else if (msg.arg?.startsWith('clip:')) {
           playClip(msg.arg.slice(5));
         }
@@ -554,6 +600,7 @@ async function main() {
     !drag &&
     !carrierMoving() &&
     !minis.active &&
+    !squad.active &&
     CALM_MODES.has(pet.mode) &&
     particles.list.length === 0 &&
     !renderer.animating &&
@@ -675,8 +722,8 @@ async function main() {
       canvas.style.cursor = hover ? 'grab' : '';
     }
 
-    // 追踪脚下的窗口（离开后再追 0.6 秒）
-    const supportId = pet.support?.id ?? null;
+    // 追踪脚下的窗口（主宠优先，否则追踪驻场搭档脚下的窗口；离开后再追 0.6 秒）
+    const supportId = pet.support?.id ?? squad.peers.find((p) => p.support)?.support?.id ?? null;
     if (supportId !== null) trackUntil = now + 600;
     const wantId = supportId ?? (now < trackUntil ? trackedId : null);
     if (wantId !== trackedId) {
@@ -684,6 +731,7 @@ async function main() {
       carrierLatest = null;
       carrierSampler.clear();
       pet.resetCarrier();
+      squad.resetCarrier();
       host.setCarrier(wantId);
     }
     if (carrierLatest) {
@@ -691,6 +739,7 @@ async function main() {
       const v =
         carrierSampler.idleMs(t) > 50 ? { x: 0, y: 0 } : carrierSampler.velocity(t, tuning.carrierWindowMs);
       pet.updateCarrier(carrierLatest.id, carrierLatest.left, carrierLatest.top, v.x, v.y);
+      squad.updateCarrier(carrierLatest.id, carrierLatest.left, carrierLatest.top, v.x, v.y);
     }
 
     let simDt = 0;
@@ -703,6 +752,7 @@ async function main() {
     while (acc >= STEP && n < MAX_STEPS) {
       pet.step(STEP, cursor);
       for (const ev of pet.consumeEvents()) if (tuning.particles) particles.handle(ev);
+      squad.step(STEP, cursor);
       minis.step(STEP, cursor);
       if (pet.hitstop <= 0) particles.step(STEP);
       acc -= STEP;
@@ -711,7 +761,7 @@ async function main() {
     }
     if (n >= MAX_STEPS) acc = 0;
 
-    renderer.draw(pet, particles, tuning, simDt, minis.pets);
+    renderer.draw(pet, particles, tuning, simDt, [...squad.extras, ...minis.pets]);
     const bubble = bubbles.frame(now);
 
     // 把可点击区域告诉原生侧（它负责悬停判定和点击穿透）。平静时 10Hz 就够。
@@ -720,6 +770,10 @@ async function main() {
       const hits: HitRect[] = [];
       const body = renderer.hitRect(tuning.hitPadding);
       if (body) hits.push(body);
+      for (const peer of squad.peers) {
+        const pb = renderer.hitRectFor(peer, tuning.hitPadding);
+        if (pb) hits.push(pb);
+      }
       if (bubble) hits.push(bubble);
       host.setHitRects(hits);
     }
@@ -760,6 +814,8 @@ async function main() {
           ? [pet.inputZone.left, pet.inputZone.top, pet.inputZone.right, pet.inputZone.bottom]
           : null,
         fleeing: pet.fleeing,
+        squad: squad.roster(),
+        minis: minis.pets.length,
       };
       bus.emit('telemetry', t);
     }

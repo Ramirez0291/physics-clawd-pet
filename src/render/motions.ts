@@ -8,19 +8,22 @@ export function motionMirrored(motion: SkinMotion, side: Side, dir: 1 | -1): boo
   return !!motion.directional && localDir !== (motion.facing ?? 1);
 }
 
-/** 有独立右向帧时保留角色两侧的配饰和异色瞳。 */
+const RIGHT_MOTIONS: Partial<Record<MotionName, MotionName>> = {
+  walk: 'walkRight', cling: 'clingRight', peek: 'peekRight', windowLeap: 'windowLeapRight',
+};
+
+/** 有独立右向帧时保留角色配饰和标志的朝向。 */
 export function motionForSide(skin: Skin, name: MotionName, side: Side, dir: 1 | -1): MotionName {
   const motion = skin.motions?.[name];
   if (!motion || !motionMirrored(motion, side, dir)) return name;
-  if (name === 'walk' && skin.motions?.walkRight) return 'walkRight';
-  if (name === 'cling' && skin.motions?.clingRight) return 'clingRight';
-  return name;
+  const right = RIGHT_MOTIONS[name];
+  return right && skin.motions?.[right] ? right : name;
 }
 
-export function motionFrameIndex(motion: SkinMotion, pet: Pick<Pet, 'side' | 'mode' | 'modeTime' | 'tuning'>, locomotion = pet.mode === 'walk', speedScale = 1): number {
+export function motionFrameIndex(motion: SkinMotion, pet: Pick<Pet, 'side' | 'mode' | 'modeTime' | 'tuning'>, locomotion = pet.mode === 'walk' || pet.mode === 'carry', speedScale = 1): number {
   const speed = pet.side === 'floor' ? pet.tuning.walkSpeed : pet.tuning.climbSpeed;
   const rate = (motion.fps ?? 2) * (locomotion ? speed * speedScale / 40 : 1);
-  const frame = Math.max(0, Math.floor(pet.modeTime * rate));
+  const frame = Math.max(0, Math.floor(pet.modeTime * rate * (motion.samplesPerFrame ?? 1)));
   return motion.loop === false ? Math.min(frame, motion.frames.length - 1) : frame % motion.frames.length;
 }
 

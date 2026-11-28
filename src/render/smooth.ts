@@ -17,6 +17,7 @@ export interface Item {
   rgba: number;
   /** 柔边椭圆的道具（腮红） */
   soft: boolean;
+  closed?: boolean;
 }
 
 /** 部件在前，道具在后（画在最上面）。跟像素渲染器同一套姿势计算。 */
@@ -59,7 +60,12 @@ export function layoutItems(skin: Skin, pose: Pose): Item[] {
   };
   skin.parts.forEach((part, i) => {
     const [x, y, w, h] = part.rect;
-    add(x, y, w, h, pose.parts[i], part.role !== 'leg' && !part.anchored, pose.parts[i].rot, part, part.rgba);
+    const pp = pose.parts[i];
+    const eye = part.role === 'eye';
+    const closed = !!part.closedImage && (eye ? pp.sy < 0.6 : !!pose.blink);
+    add(x, y, w, h, closed && eye ? { ...pp, dx: 0, dy: 0, sy: 1 } : pp,
+      part.role !== 'leg' && !part.anchored, pp.rot, part, part.rgba);
+    if (closed) out[out.length - 1].closed = true;
   });
   const none = { dx: 0, dy: 0, sx: 1, sy: 1 };
   for (const p of pose.props) add(p.x, p.y, p.w, p.h, none, !!p.torso, 0, null, p.rgba, !!p.soft);
@@ -114,9 +120,10 @@ export function drawItems(
       continue;
     }
     if (part.image) {
-      const image = imagePiece(part.image);
+      const lids = part.closedImage && imagePiece(part.closedImage);
+      const image = (it.closed && lids) || imagePiece(part.image);
       if (image) {
-        g.imageSmoothingEnabled = false;
+        g.imageSmoothingEnabled = skin.smoothSampling ?? false;
         g.drawImage(image, -it.hw, -it.hh, it.hw * 2, it.hh * 2);
         g.imageSmoothingEnabled = true;
       }

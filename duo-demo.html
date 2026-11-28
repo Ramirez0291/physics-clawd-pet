@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Physics Clawd Pet · 双宠互动 DEMO</title>
+    <style>
+      @import '/src/ui/base.css';
+
+      html,
+      body {
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      body {
+        position: relative;
+        background:
+          radial-gradient(circle at 20% 20%, rgba(131, 115, 206, 0.14), transparent 44%),
+          radial-gradient(circle at 82% 24%, rgba(243, 147, 96, 0.14), transparent 46%),
+          var(--bg);
+      }
+
+      /* 顶部操作工具栏 */
+      .topbar {
+        position: relative;
+        z-index: 30;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        background: color-mix(in srgb, var(--panel) 92%, transparent);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(8px);
+      }
+
+      .brand {
+        font: var(--type-head);
+        color: var(--bright);
+        padding-inline-end: 6px;
+        white-space: nowrap;
+      }
+
+      .topbar [role='group'] {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .topbar [role='separator'] {
+        inline-size: 0;
+        block-size: 20px;
+        border-inline-start: 1px solid var(--line);
+        margin-inline: 2px;
+      }
+
+      .skin-pick {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font: var(--type-note);
+        color: var(--note);
+      }
+
+      .dot {
+        inline-size: 9px;
+        block-size: 9px;
+        border: 1px solid var(--line);
+        display: inline-block;
+      }
+
+      .topbar select,
+      .topbar button {
+        min-inline-size: 28px;
+        min-block-size: 30px;
+        padding: 4px 10px;
+        font: var(--type-note);
+        color: var(--fg);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        cursor: pointer;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .topbar button {
+          transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+        }
+      }
+
+      @media (hover: hover) {
+        .topbar button:hover {
+          background: var(--amber-soft);
+          border-color: var(--amber);
+          color: var(--bright);
+        }
+      }
+
+      .topbar button:active {
+        transform: translateY(1px);
+      }
+
+      .topbar button.accent {
+        border-color: var(--amber);
+        background: var(--amber-soft);
+        color: var(--bright);
+        font-weight: 600;
+      }
+
+      @media (pointer: coarse) {
+        .topbar button,
+        .topbar select {
+          min-inline-size: 40px;
+          min-block-size: 40px;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .topbar button,
+        .topbar select {
+          border-color: ButtonText;
+          color: ButtonText;
+        }
+        .topbar button:focus-visible {
+          outline-color: Highlight;
+        }
+      }
+
+      /* 模拟桌面舞台 */
+      .desktop {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      /* 底部伪任务栏提示 */
+      .taskbar {
+        position: relative;
+        z-index: 25;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 14px;
+        background: color-mix(in srgb, var(--panel) 94%, transparent);
+        border-top: 1px solid var(--line);
+        font: var(--type-note);
+        color: var(--note);
+      }
+
+      #status {
+        margin: 0;
+        font: var(--type-data);
+        color: var(--bright);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .hint {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      /* 可拖动的模拟桌面窗口 */
+      .mock-win {
+        position: absolute;
+        z-index: 10;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .mock-titlebar {
+        height: 30px;
+        padding: 0 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
+        font: var(--type-label);
+        color: var(--bright);
+        cursor: grab;
+      }
+
+      .mock-titlebar:active {
+        cursor: grabbing;
+      }
+
+      .mock-lights {
+        display: inline-flex;
+        gap: 5px;
+      }
+
+      .mock-lights span {
+        inline-size: 8px;
+        block-size: 8px;
+        border: 1px solid var(--line);
+      }
+
+      .mock-body {
+        flex: 1;
+        padding: 12px 14px;
+        font: var(--type-data);
+        color: var(--note);
+        line-height: 1.65;
+        overflow: hidden;
+      }
+
+      .mock-body .cmd {
+        color: var(--amber);
+      }
+
+      .mock-body .ok {
+        color: var(--green);
+      }
+
+      /* 舞台画布覆盖整个桌面区 */
+      #stage {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      /* 舞台上浮动的漫画事件提示 */
+      #callouts {
+        position: absolute;
+        inset: 0;
+        z-index: 22;
+        pointer-events: none;
+        overflow: hidden;
+      }
+
+      .callout {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        padding: 5px 10px;
+        background: var(--bg);
+        border: 1px solid var(--amber);
+        color: var(--bright);
+        font: var(--type-head);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+        white-space: nowrap;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .callout {
+          animation: pop-up 2.2s ease forwards;
+        }
+        @keyframes pop-up {
+          0% {
+            opacity: 0;
+            transform: translate(-50%, -60%) scale(0.92);
+          }
+          12% {
+            opacity: 1;
+            transform: translate(-50%, -105%) scale(1.02);
+          }
+          75% {
+            opacity: 1;
+            transform: translate(-50%, -125%) scale(1);
+          }
+          100% {
+            opacity: 0;
+            transform: translate(-50%, -145%) scale(0.98);
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar" role="toolbar" focusgroup="toolbar wrap" aria-label="双宠互动演示控制栏" aria-controls="stage">
+      <span class="brand">双宠互动 DEMO</span>
+
+      <div role="group" aria-label="角色组合">
+        <label class="skin-pick">
+          <span class="dot" id="dotA"></span>A
+          <select id="skinA" aria-label="角色 A 皮肤"></select>
+        </label>
+        <label class="skin-pick">
+          <span class="dot" id="dotB"></span>B
+          <select id="skinB" aria-label="角色 B 皮肤"></select>
+        </label>
+      </div>
+
+      <span role="separator" aria-orientation="vertical"></span>
+
+      <div role="group" aria-label="互动场景触发">
+        <button type="button" class="accent" data-scene="bowling" title="把 A 高速甩向 B，触发动量碰撞">🎳 保龄球互砸</button>
+        <button type="button" data-scene="shove" title="两只站到窗口顶边迎面相遇，挤下窗台">🪟 窗台狭路相逢</button>
+        <button type="button" data-scene="spectate" title="A 掏出电脑敲代码，B 主动凑过来围观">💻 结对编程围观</button>
+        <button type="button" data-scene="celebrate" title="A 起跳庆祝，近处双人跃起击掌爆星星">🤝 双人跃起击掌</button>
+        <button type="button" data-scene="zap" title="A 工具报错被电，近处触发连带漏电">⚡ 报错连带漏电</button>
+        <button type="button" data-scene="jealous" title="A 被摸头冒爱心，B 冲过来鼓脸跺脚争宠">❤️ 摸头争宠</button>
+        <button type="button" data-scene="delivery" title="B 抱着发光上下文卷轴小跑送给 A">📦 跨宠递送卷轴</button>
+        <button type="button" data-scene="gag" title="展示当前皮肤的专属整活绝技（大香蕉/全家桶/憋大招/喷水柱等）">🍌 专属整活秀</button>
+      </div>
+
+      <span role="separator" aria-orientation="vertical"></span>
+
+      <div role="group" aria-label="舞台操作">
+        <button type="button" data-scene="reset" title="把两只放回地面左右两侧">↺ 重置位置</button>
+      </div>
+    </header>
+
+    <main class="desktop" id="desktop">
+      <section class="mock-win" id="win1" style="left: 90px; top: 210px; width: 390px; height: 220px;">
+        <div class="mock-titlebar" data-drag-win="win1">
+          <span>Antigravity · Gemini Workspace</span>
+          <span class="mock-lights" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="mock-body">
+          <div class="cmd">$ agy run --agent gemini</div>
+          <div>&gt; 拖动这个标题栏，看看站在上面的角色！</div>
+          <div class="ok">✓ 两只同时站上来会触发“挤下窗台”</div>
+        </div>
+      </section>
+
+      <section class="mock-win" id="win2" style="right: 90px; top: 260px; width: 370px; height: 200px;">
+        <div class="mock-titlebar" data-drag-win="win2">
+          <span>Claude Code · Terminal</span>
+          <span class="mock-lights" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="mock-body">
+          <div class="cmd">$ claude "review dual-pet physics"</div>
+          <div>&gt; 用鼠标拎起任意一只角色甩向另一只</div>
+          <div class="ok">✓ 在头顶来回晃鼠标可摸头触发争宠</div>
+        </div>
+      </section>
+
+      <canvas id="stage"></canvas>
+      <div id="callouts" aria-hidden="true"></div>
+    </main>
+
+    <footer class="taskbar">
+      <p id="status" role="status">就绪 · 鼠标可拎起任意一只扔向另一只，或点上方按钮一键看互动</p>
+      <span class="hint">左键拎起抛掷 · 头顶晃鼠标摸头 · 拖动窗口标题栏带宠物滑行</span>
+    </footer>
+
+    <script type="module" src="/src/demo/duo.ts"></script>
+  </body>
+</html>
