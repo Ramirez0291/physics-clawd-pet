@@ -1,6 +1,6 @@
 {
   "name": "physics-clawd-pet",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "A desktop pet with exaggerated cartoon physics",
   "license": "MIT",
   "private": true,
@@ -24,6 +24,8 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.1",
+    "@types/node": "^24.19.4",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
     "vitest": "^5.0.3"

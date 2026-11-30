@@ -1,8 +1,10 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { packSkinTextures } from './scripts/skins/pack-textures.ts';
 
 // Tauri 开发时固定端口，见 src-tauri/tauri.conf.json 的 devUrl
 export default defineConfig({
   clearScreen: false,
+  plugins: [packSkinTextures()],
   server: {
     port: 1420,
     strictPort: true,

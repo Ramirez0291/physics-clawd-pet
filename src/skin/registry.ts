@@ -7,7 +7,7 @@ export const DEFAULT_SKIN = 'clawd';
 
 const defs = import.meta.glob<SkinDef>('../../skins/*/skin.json', { eager: true, import: 'default' });
 const clipUrls = import.meta.glob<string>('../../skins/*/clips/*.gif', { eager: true, query: '?url', import: 'default' });
-const imageUrls = import.meta.glob<string>('../../skins/*/*.{png,webp}', { eager: true, query: '?url', import: 'default' });
+const imageUrls = import.meta.glob<string>('../../skins/*/*.{png,webp}', { eager: true, query: '?skin-texture&url', import: 'default' });
 
 function withImages(path: string, def: SkinDef): SkinDef {
   const dir = path.slice(0, path.lastIndexOf('/') + 1);
