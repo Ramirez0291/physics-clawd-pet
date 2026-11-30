@@ -33,6 +33,8 @@ export interface BubbleItem {
   onClose?: () => void;
   /** 轮到它时还值不值得弹（比如日程已经结束了） */
   valid?: () => boolean;
+  /** 气泡跟着哪只宠物（不写就跟主宠）；一窗一宠时用 */
+  pet?: Pet;
 }
 
 interface Shown {
@@ -49,15 +51,17 @@ export class Bubbles {
   private nextShowAt = 0;
   /** 已经调过 onShow 的 key */
   private cued = new Set<string>();
+  /** 当前气泡跟着的那只宠物（用来恢复 attentive） */
+  private attentivePet: Pet | null = null;
 
   constructor(
     private pet: Pet,
-    /** 宠物现在的包围盒（含道具），没画出来为 null */
-    private anchor: () => HitRect | null,
+    /** 指定宠物现在的包围盒（含道具），没画出来为 null */
+    private anchor: (pet?: Pet) => HitRect | null,
     /** 覆盖层被隐藏（全屏免打扰、手动隐藏） */
     private hidden: () => boolean,
-    /** 宠物所在的那块屏幕：气泡摆在这块屏幕里面 */
-    private screen: () => Bounds,
+    /** 指定宠物所在的那块屏幕：气泡摆在这块屏幕里面 */
+    private screen: (pet?: Pet) => Bounds,
   ) {}
 
   get current(): BubbleItem | null {
@@ -105,13 +109,22 @@ export class Bubbles {
         this.remove(false);
         this.post(back, true);
       }
-      this.pet.attentive = false;
+      this.setAttentive(null);
       return null;
     }
     if (this.shown?.hideAt && now >= this.shown.hideAt) this.remove(true);
     if (!this.shown && now >= this.nextShowAt) this.showNext();
-    this.pet.attentive = this.shown !== null;
+    this.setAttentive(this.shown ? (this.shown.item.pet ?? this.pet) : null);
     return this.place();
+  }
+
+  private setAttentive(pet: Pet | null) {
+    if (this.attentivePet !== pet) {
+      if (this.attentivePet) this.attentivePet.attentive = false;
+      this.attentivePet = pet;
+    }
+    this.pet.attentive = pet === this.pet;
+    if (pet) pet.attentive = true;
   }
 
   private showNext() {
@@ -204,9 +217,9 @@ export class Bubbles {
   /** 放在宠物头顶（放不下就放脚下），水平方向夹在宠物所在的那块屏幕里，小尾巴指着宠物 */
   private place(): HitRect | null {
     const s = this.shown;
-    const a = this.anchor();
+    const a = s ? this.anchor(s.item.pet) : null;
     if (!s || !a) return null;
-    const b = this.screen();
+    const b = this.screen(s.item.pet);
     const margin = 8;
     const gap = 14;
     const cx = (a[0] + a[2]) / 2;

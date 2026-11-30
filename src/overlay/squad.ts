@@ -47,6 +47,8 @@ export interface SquadRosterItem {
   name: string;
   skinId: string;
   provider?: AgentProvider;
+  /** 一窗一宠：这只宠物对应的 Claude 会话 id */
+  sessionId?: string;
   manual: boolean;
   mode: string;
   /** 自动召唤搭档距离退场的剩余秒数（null = 正在干活或手动常驻） */
@@ -56,6 +58,8 @@ export interface SquadRosterItem {
 interface Member {
   key: string;
   provider?: AgentProvider;
+  /** 一窗一宠：绑定的 Claude 会话 id（阵营伙伴没有） */
+  sessionId?: string;
   manual: boolean;
   skin: Skin;
   pet: Pet;
@@ -68,6 +72,8 @@ interface Member {
 
 const LEAVE_AFTER = 0.35;
 const MAX_PEERS = 3;
+/** 一窗一宠：主宠之外最多再放 5 只会话宠物（总共 6 只） */
+const MAX_SESSION_PEERS = 5;
 /** 正在表演退场前谢幕/社交动作时先等它做完再蹦走 */
 const BUSY_FINALE = new Set(['held', 'highFive', 'shove', 'carry']);
 
@@ -112,6 +118,7 @@ export class FactionSquad {
         name: m.skin.name,
         skinId: m.skin.id,
         provider: m.provider,
+        sessionId: m.sessionId,
         manual: m.manual,
         mode: m.pet.mode,
         leaveIn: !m.manual && m.agentIdle ? Math.max(0, Math.ceil(stay - m.idleElapsed)) : null,
@@ -126,6 +133,32 @@ export class FactionSquad {
     return found ? found.pet : this.main;
   }
 
+  /** 一窗一宠：按 Claude 会话 id 查找场上的会话宠物（主宠由 ClaudeLink 单独绑定，不在这里） */
+  sessionPet(sessionId: string): Pet | null {
+    return this.list.find((m) => m.leftAt === null && m.sessionId === sessionId)?.pet ?? null;
+  }
+
+  /** 场上所有会话宠物对应的 session id（用于清理已结束的会话） */
+  sessionIds(): string[] {
+    return this.list.filter((m) => m.leftAt === null && !!m.sessionId).map((m) => m.sessionId!);
+  }
+
+  /** 一窗一宠：给一个新会话召唤宠物（用主宠当前皮肤，全场分散站位） */
+  spawnSession(sessionId: string): Pet | null {
+    if (!sessionId) return null;
+    const existing = this.sessionPet(sessionId);
+    if (existing) return existing;
+    return this.spawnMember(undefined, true, sessionId)?.pet ?? null;
+  }
+
+  /** 会话结束：让对应的会话宠物退场 */
+  dismissSession(sessionId: string): boolean {
+    const m = this.list.find((x) => x.leftAt === null && x.sessionId === sessionId);
+    if (!m) return false;
+    this.dismiss(m.key);
+    return true;
+  }
+
   /** 根据活跃会话同步自动召唤的阵营角色，并更新各角色的 mood 与 Context 吃撑肥胖度 */
   syncProviders(states: Map<AgentProvider, { mood: AgentMood; bloat: number }>) {
     const T = this.main.tuning;
@@ -134,8 +167,8 @@ export class FactionSquad {
     const useBloat = !!T.contextBloat;
 
     if (!T.arenaAuto) {
-      // 未开启自动召唤：所有状态汇总到主宠，自动召唤过的伙伴退场
-      for (const m of this.list) if (!m.manual) this.dismiss(m.key);
+      // 未开启自动召唤：所有状态汇总到主宠，自动召唤过的伙伴退场（会话宠物不归这里管）
+      for (const m of this.list) if (!m.manual && !m.sessionId) this.dismiss(m.key);
       let bestMood: AgentMood = 'idle';
       let maxBloat = 0;
       const rank: Record<AgentMood, number> = { idle: 0, thinking: 1, compacting: 2, working: 3 };
@@ -159,7 +192,7 @@ export class FactionSquad {
 
     for (const [prov, st] of states) {
       if (prov === mainProv) continue;
-      let member = this.list.find((m) => m.leftAt === null && m.provider === prov);
+      let member = this.list.find((m) => m.leftAt === null && !m.sessionId && m.provider === prov);
       if (!member && st.mood !== 'idle') {
         member = this.spawnProvider(prov, false) ?? undefined;
       }
@@ -178,7 +211,7 @@ export class FactionSquad {
     // 会话已彻底关闭（SessionEnd / 断开联动）的非手动伙伴立即功成身退；
     // 仍在 states 里但已 Stop 回到 idle 的，由 step() 按 arenaStaySec 倒计时优雅退场
     for (const m of this.list) {
-      if (m.leftAt !== null || !m.provider) continue;
+      if (m.leftAt !== null || !m.provider || m.sessionId) continue;
       if (!states.has(m.provider)) {
         m.agentIdle = true;
         if (!m.manual) this.dismiss(m.key);
@@ -191,7 +224,21 @@ export class FactionSquad {
     const cat = this.mainSkin().category ?? 'creature';
     const mainProv = skinProvider(this.mainSkin().id);
     for (const m of this.list) {
-      if (m.leftAt !== null || !m.provider) continue;
+      if (m.leftAt !== null) continue;
+      // 一窗一宠的会话宠物始终跟随主宠当前皮肤
+      if (m.sessionId) {
+        const nextSkin = this.mainSkin();
+        if (m.skin !== nextSkin) {
+          m.skin = nextSkin;
+          m.pet.setGrid(nextSkin.grid, {
+            pixelArt: nextSkin.pixelArt,
+            actions: nextSkin.actions,
+            windowPlay: nextSkin.windowPlay,
+          });
+        }
+        continue;
+      }
+      if (!m.provider) continue;
       if (m.provider === mainProv && !m.manual) {
         this.dismiss(m.key);
         continue;
@@ -253,9 +300,21 @@ export class FactionSquad {
   }
 
   private spawnProvider(provider: AgentProvider, manual: boolean): Member | null {
-    if (this.list.filter((m) => m.leftAt === null).length >= MAX_PEERS) return null;
+    return this.spawnMember(provider, manual);
+  }
+
+  private spawnMember(provider: AgentProvider | undefined, manual: boolean, sessionId?: string): Member | null {
+    const live = this.list.filter((m) => m.leftAt === null);
+    if (sessionId) {
+      if (live.filter((m) => m.sessionId).length >= MAX_SESSION_PEERS) return null;
+    } else if (provider) {
+      if (live.length >= MAX_PEERS) return null;
+    } else {
+      return null;
+    }
     const cat = this.mainSkin().category ?? 'creature';
-    const skin = findSkin(championSkinId(provider, cat));
+    // 会话宠物用主宠当前皮肤；阵营伙伴用对应画风的冠军皮肤
+    const skin = sessionId ? this.mainSkin() : findSkin(championSkinId(provider!, cat));
     const dpr = this.look().dpr;
     const pet = new Pet(this.main.tuning, skin.grid, [...this.main.screens]);
     pet.setWorld(this.main.world);
@@ -265,12 +324,16 @@ export class FactionSquad {
     pet.setInputZone(this.main.inputZone);
 
     const b = this.main.screen;
-    const others = this.list.map((m) => m.pet.pos.x).concat(this.main.pos.x);
-    let x = this.main.pos.x;
+    const others = live.map((m) => m.pet.pos.x).concat(this.main.pos.x);
+    let x = b.left + (b.right - b.left) / 2;
     let best = -1;
-    for (let i = 0; i < 8; i++) {
-      const c = clamp(this.main.pos.x + rand(-360, 360), b.left + 60, b.right - 60);
-      const gap = Math.min(...others.map((o) => Math.abs(o - c)));
+    // 会话宠物在全屏范围找空位，避免多只挤在主宠附近
+    const tries = sessionId ? 16 : 8;
+    for (let i = 0; i < tries; i++) {
+      const c = sessionId
+        ? clamp(rand(b.left + 60, b.right - 60), b.left + 60, b.right - 60)
+        : clamp(this.main.pos.x + rand(-360, 360), b.left + 60, b.right - 60);
+      const gap = others.length ? Math.min(...others.map((o) => Math.abs(o - c))) : Infinity;
       if (gap > best) {
         best = gap;
         x = c;
@@ -278,8 +341,9 @@ export class FactionSquad {
     }
     pet.launch({ x, y: b.top + 36, vx: rand(-220, 220), vy: 0, rot: rand(-0.6, 0.6), angVel: rand(-5, 5) });
     const member: Member = {
-      key: `${provider}:${Date.now()}:${Math.floor(rand(0, 9999))}`,
+      key: sessionId ? `session:${sessionId}` : `${provider}:${Date.now()}:${Math.floor(rand(0, 9999))}`,
       provider,
+      sessionId,
       manual,
       skin,
       pet,

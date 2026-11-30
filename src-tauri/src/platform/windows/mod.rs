@@ -11,7 +11,7 @@ use tauri::WebviewWindow;
 use crate::desktop::Rect;
 use crate::lang::Lang;
 
-pub use assist::{decode_system_codepage, http_get, idle_ms, pick_ics};
+pub use assist::{decode_system_codepage, http_get, http_get_auth, idle_ms, pick_ics};
 pub use desktop::{
     cursor_pos, frame_bounds, fullscreen_monitors, keep_on_top, screens, visible_windows, window_for_pids,
     window_scale, SCREEN_POLL,
@@ -135,6 +135,54 @@ pub fn ancestor_pids() -> Vec<u32> {
         }
     }
     out
+}
+
+/// 在祖先 PID 里找 Claude Code 自己的进程（claude.exe）。用于“Claude 被强制关闭”时兜底。
+pub fn claude_pid_among(ancestors: &[u32]) -> Option<u32> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    if ancestors.is_empty() {
+        return None;
+    }
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                if ancestors.contains(&e.th32ProcessID) {
+                    let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                    let name = String::from_utf16_lossy(&e.szExeFile[..len]).to_ascii_lowercase();
+                    if name == "claude.exe" || name == "claude" {
+                        let _ = CloseHandle(snap);
+                        return Some(e.th32ProcessID);
+                    }
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    None
+}
+
+/// 指定 PID 的进程是否还活着
+pub fn pid_alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code).is_ok();
+        let _ = CloseHandle(handle);
+        ok && code == STILL_ACTIVE.0 as u32
+    }
 }
 
 #[cfg(test)]

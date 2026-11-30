@@ -156,6 +156,31 @@ export async function readTextFile(path: string): Promise<string> {
   );
 }
 
+// ---------- DeepSeek 余额 ----------
+
+export interface BalanceInfo {
+  currency: string;
+  total: string;
+  granted: string;
+  toppedUp: string;
+  available: boolean;
+}
+
+/** 右键宠物时查询当前 DeepSeek 余额（Tauri 原生侧读取 Claude Code 的 Key） */
+export async function fetchBalance(): Promise<BalanceInfo> {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<BalanceInfo>('fetch_balance');
+  }
+  throw new Error(
+    pick({
+      zh: '浏览器预览里不能查询余额',
+      ja: 'ブラウザのプレビューでは残高を照会できません',
+      en: 'Balance lookup is not available in the browser preview',
+    }),
+  );
+}
+
 // ---------- Claude Code 联动 ----------
 
 export interface CcStatus {

@@ -21,6 +21,8 @@ pub use imp::show_startup_problem;
 pub use imp::{
     // 进程、界面语言、窗口
     ancestor_pids,
+    claude_pid_among,
+    pid_alive,
     place_overlay,
     prepare_overlay,
     single_instance,
@@ -44,6 +46,7 @@ pub use imp::{
     // 小助手：键鼠空闲、下载、选文件、系统代码页
     decode_system_codepage,
     http_get,
+    http_get_auth,
     idle_ms,
     pick_ics,
 };

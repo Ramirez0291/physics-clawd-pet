@@ -31,10 +31,20 @@ use crate::platform;
 pub const PORT: u16 = 47326;
 /// hook 命令行里的标记，用来认出哪些 hooks 是我们装的
 const MARKER: &str = "--clawd-pet-hook";
+/// hook 在 Claude 没开宠物时自己拉起 GUI 时带的参数
+pub const AUTOSTART_FLAG: &str = "--claude-autostart";
+/// 自动拉起时把当前 Claude 会话 id 一并带进来
+pub const SESSION_FLAG: &str = "--claude-session";
+/// 自动拉起时把 Claude 进程 PID 一并带进来（SessionEnd 丢失时靠它兜底退出）
+pub const PID_FLAG: &str = "--claude-pid";
 /// 一行请求最长多少字节（工具输入在客户端已经精简过了）
 const MAX_LINE: u64 = 256 * 1024;
 /// 权限请求最多等多久（比 hook 的超时短一点，先把"没决定"交回去）
 const PERMISSION_WAIT: Duration = Duration::from_secs(590);
+/// 自动拉起的宠物在最后一个会话结束后等多久再退出（/clear、resume 会先 End 再 Start）
+const EXIT_GRACE: Duration = Duration::from_secs(8);
+/// 自动拉起后等待 bridge 就绪的时间
+const LAUNCH_WAIT: Duration = Duration::from_secs(10);
 
 /// 状态类事件：后台跑（async），不拖慢 Claude
 const STATE_EVENTS: &[&str] = &[
@@ -86,7 +96,12 @@ pub fn hook_main(args: &[String]) -> i32 {
         crate::codex::summarize(&v, args.iter().any(|a| a == crate::codex::OBSERVE_PERMISSION))
     } else { summarize(&v) };
     let is_permission = msg.get("event").and_then(Value::as_str) == Some("PermissionRequest");
+    let event = msg.get("event").and_then(Value::as_str).unwrap_or("").to_string();
+    let session = msg.get("session_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let ancestors = platform::ancestor_pids();
+    log_lifecycle(&event, &session, &ancestors, "(started)");
     let reply = relay(msg, port, token);
+    log_lifecycle(&event, &session, &ancestors, &reply);
     // 只有权限请求的决定需要交给 Claude Code；其他事件回的是 "ok"
     if is_permission && reply.starts_with('{') {
         let mut out = std::io::stdout();
@@ -96,15 +111,49 @@ pub fn hook_main(args: &[String]) -> i32 {
     0
 }
 
+/// 只记录会话开始/结束到 %TEMP%\clawd-pet-hook.log，方便排查“关掉 Claude 宠物没退出”。
+fn log_lifecycle(event: &str, session: &str, ancestors: &[u32], reply: &str) {
+    if event != "SessionStart" && event != "SessionEnd" {
+        return;
+    }
+    let path = std::env::temp_dir().join("clawd-pet-hook.log");
+    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
+    let reply = if reply.is_empty() { "(no reply)".to_string() } else { truncate(reply, 40) };
+    let _ = writeln!(
+        file,
+        "{} pid={} event={} session={} ancestors={:?} reply={}",
+        now_ms(),
+        std::process::id(),
+        event,
+        session,
+        ancestors,
+        reply
+    );
+}
+
 /// 把精简过的事件交给宠物，返回宠物回的那一行（连不上 / 没回就是空串）。
 /// 权限请求会一直等到气泡上有了决定
 pub(crate) fn relay(mut msg: Map<String, Value>, port: u16, token: String) -> String {
+    let ancestors = platform::ancestor_pids();
     msg.insert("token".into(), Value::String(token));
-    msg.insert("ancestors".into(), json!(platform::ancestor_pids()));
-    let is_permission = msg.get("event").and_then(Value::as_str) == Some("PermissionRequest");
+    msg.insert("ancestors".into(), json!(ancestors));
+    let event = msg.get("event").and_then(Value::as_str).unwrap_or("").to_string();
+    let is_permission = event == "PermissionRequest";
+    // 只有 Claude 自己的事件才参与“跟着会话启停”；Codex / Antigravity 有 provider 字段
+    let claude_event = msg.get("provider").and_then(Value::as_str).is_none_or(|p| p == "claude");
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else { return String::new() };
+    let mut stream = match connect(&addr) {
+        Some(s) => Some(s),
+        None if claude_event && event == "SessionStart" => {
+            // 宠物没开：按当前会话 id 拉起 GUI，然后等 bridge 就绪再转发
+            let session = msg.get("session_id").and_then(Value::as_str).unwrap_or("");
+            launch_pet(session, &ancestors);
+            wait_for_bridge(&addr)
+        }
+        None => None,
+    };
+    let Some(mut stream) = stream.take() else { return String::new() };
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     let mut line = Value::Object(msg).to_string();
     line.push('\n');
@@ -116,6 +165,72 @@ pub(crate) fn relay(mut msg: Map<String, Value>, port: u16, token: String) -> St
     let mut reply = String::new();
     let _ = BufReader::new(&stream).take(MAX_LINE).read_line(&mut reply);
     reply.trim().to_string()
+}
+
+fn connect(addr: &SocketAddr) -> Option<TcpStream> {
+    TcpStream::connect_timeout(addr, Duration::from_millis(400)).ok()
+}
+
+/// 拉起 GUI 后等 bridge 就绪：每 200ms 试一次，最多 LAUNCH_WAIT
+fn wait_for_bridge(addr: &SocketAddr) -> Option<TcpStream> {
+    let deadline = Instant::now() + LAUNCH_WAIT;
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(200));
+        if let Some(stream) = connect(addr) {
+            return Some(stream);
+        }
+    }
+    None
+}
+
+/// 用 ShellExecute 拉起宠物本体（不经过 hook，不会再进 hook 分支）。
+/// 传 --claude-autostart 让它知道自己是“跟着 Claude 启动的”，最后一个会话结束后可以自己退出。
+#[cfg(windows)]
+fn launch_pet(session: &str, ancestors: &[u32]) {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut params = AUTOSTART_FLAG.to_string();
+    if !session.is_empty() {
+        // session_id 是 UUID，这里只是防御性处理
+        params.push(' ');
+        params.push_str(SESSION_FLAG);
+        params.push_str(" \"");
+        params.push_str(&session.replace('"', ""));
+        params.push('"');
+    }
+    if let Some(pid) = platform::claude_pid_among(ancestors) {
+        params.push(' ');
+        params.push_str(PID_FLAG);
+        params.push(' ');
+        params.push_str(&pid.to_string());
+    }
+    let op = HSTRING::from("open");
+    let file = HSTRING::from(exe.to_string_lossy().to_string());
+    let args = HSTRING::from(params);
+    unsafe {
+        ShellExecuteW(None, &op, &file, &args, PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn launch_pet(session: &str, ancestors: &[u32]) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg(AUTOSTART_FLAG);
+    if !session.is_empty() {
+        cmd.arg(SESSION_FLAG).arg(session);
+    }
+    if let Some(pid) = platform::claude_pid_among(ancestors) {
+        cmd.arg(PID_FLAG).arg(pid.to_string());
+    }
+    // 不继承 hook 的 stdin/stdout，避免拖住 Claude Code
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let _ = cmd.spawn();
 }
 
 /// 从 hook 输入里挑出宠物要用的字段，大的内容（文件正文、工具输出）一律不带
@@ -193,6 +308,102 @@ fn tool_summary(name: &str, input: Option<&Value>) -> String {
 // 桥接服务（宠物这边）
 // =====================================================================
 
+/// 会话生命周期：只在“由 hook 自动拉起”的实例里，最后一个 Claude 会话结束后自动退出。
+struct QuitState {
+    auto_started: bool,
+    /// session_id -> Claude 进程 PID（可能拿不到）
+    sessions: Mutex<HashMap<String, Option<u32>>>,
+    /// 每次 SessionStart 自增，用来取消待执行的退出
+    generation: AtomicU64,
+}
+
+impl QuitState {
+    fn new(auto_started: bool, initial: Option<String>, initial_pid: Option<u32>) -> Self {
+        let mut sessions = HashMap::new();
+        if let Some(id) = initial.filter(|s| !s.is_empty()) {
+            sessions.insert(id, initial_pid);
+        }
+        Self { auto_started, sessions: Mutex::new(sessions), generation: AtomicU64::new(0) }
+    }
+
+    fn started(&self, id: &str, claude_pid: Option<u32>) {
+        self.observed(id, claude_pid);
+    }
+
+    /// 任意 Claude 事件都说明这个会话还活着：宠物中途启动、或别的窗口先有事件时也能登记进来。
+    /// 同时取消待执行的退出（有活动就说明还有会话）。
+    fn observed(&self, id: &str, claude_pid: Option<u32>) {
+        if id.is_empty() {
+            return;
+        }
+        {
+            let mut sessions = self.sessions.lock().unwrap();
+            match sessions.get_mut(id) {
+                Some(slot) => {
+                    if claude_pid.is_some() {
+                        *slot = claude_pid;
+                    }
+                }
+                None => {
+                    sessions.insert(id.to_string(), claude_pid);
+                }
+            }
+        }
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// 这个会话是否还没有 Claude PID（决定要不要再查一次进程）
+    fn needs_pid(&self, id: &str) -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        !matches!(self.sessions.lock().unwrap().get(id), Some(Some(_)))
+    }
+
+    /// 返回 true 表示“最后一个会话刚结束，且本实例是自动拉起的”
+    fn ended(&self, id: &str) -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        let mut sessions = self.sessions.lock().unwrap();
+        let was_there = sessions.remove(id).is_some();
+        was_there && sessions.is_empty() && self.auto_started
+    }
+
+    fn is_empty(&self) -> bool {
+        self.sessions.lock().unwrap().is_empty()
+    }
+
+    /// Claude 被强制关闭时 SessionEnd 可能收不到：把进程已经不在的会话删掉。
+    /// 返回被删掉的 session id，供前端把对应的宠物也收走。
+    fn prune_dead(&self) -> Vec<String> {
+        let mut removed = Vec::new();
+        let mut sessions = self.sessions.lock().unwrap();
+        sessions.retain(|id, pid| {
+            let alive = pid.is_none_or(|p| platform::pid_alive(p));
+            if !alive {
+                removed.push(id.clone());
+            }
+            alive
+        });
+        removed
+    }
+}
+
+fn schedule_quit(state: Arc<QuitState>, app: AppHandle) {
+    if !state.auto_started {
+        return;
+    }
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = thread::Builder::new().name("claude-quit".into()).spawn(move || {
+        thread::sleep(EXIT_GRACE);
+        let idle = state.generation.load(Ordering::SeqCst) == generation;
+        if idle && state.sessions.lock().unwrap().is_empty() {
+            app.exit(0);
+        }
+    });
+}
+
 pub struct Bridge {
     token: String,
     pending: Mutex<HashMap<u64, Sender<String>>>,
@@ -204,10 +415,16 @@ pub struct Bridge {
     pub last_codex_event: AtomicU64,
     pub last_dsh_event: AtomicU64,
     pub last_agy_event: AtomicU64,
+    quit: Arc<QuitState>,
 }
 
 impl Bridge {
-    pub fn new(token: String) -> Arc<Self> {
+    pub fn new(
+        token: String,
+        auto_started: bool,
+        initial_session: Option<String>,
+        initial_pid: Option<u32>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             token,
             pending: Mutex::new(HashMap::new()),
@@ -217,6 +434,7 @@ impl Bridge {
             last_codex_event: AtomicU64::new(0),
             last_dsh_event: AtomicU64::new(0),
             last_agy_event: AtomicU64::new(0),
+            quit: Arc::new(QuitState::new(auto_started, initial_session, initial_pid)),
         })
     }
 
@@ -252,6 +470,21 @@ impl Bridge {
                 return;
             }
         };
+        // Claude 被强杀时 SessionEnd 可能永远收不到：每 5 秒看看会话对应的 claude.exe 还在不在
+        {
+            let quit = self.quit.clone();
+            let watch_app = app.clone();
+            let _ = thread::Builder::new().name("claude-session-watch".into()).spawn(move || loop {
+                thread::sleep(Duration::from_secs(5));
+                let removed = quit.prune_dead();
+                for id in &removed {
+                    let _ = watch_app.emit("cc-session-gone", json!({ "session_id": id }));
+                }
+                if !removed.is_empty() && quit.is_empty() {
+                    schedule_quit(quit.clone(), watch_app.clone());
+                }
+            });
+        }
         let bridge = self.clone();
         thread::Builder::new()
             .name("claude-bridge".into())
@@ -290,6 +523,30 @@ impl Bridge {
             .and_then(|a| serde_json::from_value(a).ok())
             .unwrap_or_default();
         let event = msg.get("event").and_then(Value::as_str).unwrap_or("").to_string();
+        let claude_event = msg.get("provider").and_then(Value::as_str).is_none_or(|p| p == "claude");
+        if claude_event {
+            let session = msg.get("session_id").and_then(Value::as_str).unwrap_or("");
+            match event.as_str() {
+                "SessionStart" => {
+                    let claude_pid = platform::claude_pid_among(&ancestors);
+                    self.quit.started(session, claude_pid);
+                }
+                "SessionEnd" => {
+                    if self.quit.ended(session) {
+                        schedule_quit(self.quit.clone(), app.clone());
+                    }
+                }
+                _ => {
+                    // 其它事件也登记会话：这样“另一个窗口早就开着”也能被算进去，不会提前退出
+                    let claude_pid = if self.quit.needs_pid(session) {
+                        platform::claude_pid_among(&ancestors)
+                    } else {
+                        None
+                    };
+                    self.quit.observed(session, claude_pid);
+                }
+            }
+        }
         // 要宠物跑过去敲的窗口：跑着这个 Claude Code 的终端 / 编辑器 / 桌面 App
         if matches!(event.as_str(), "PermissionRequest" | "Notification" | "Stop") {
             if let Some(w) = platform::window_for_pids(&ancestors) {
@@ -562,6 +819,18 @@ pub fn status(token: &str) -> HookStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_instance_quits_only_after_the_last_session() {
+        let manual = QuitState::new(false, Some("a".into()), None);
+        assert!(!manual.ended("a"), "手动启动的实例不跟随退出");
+
+        let auto = QuitState::new(true, None, None);
+        auto.started("a", None);
+        auto.started("b", None);
+        assert!(!auto.ended("a"), "还有一个会话，不能退出");
+        assert!(auto.ended("b"), "最后一个会话结束，自动实例可以退出");
+    }
 
     #[test]
     fn summary_keeps_small_fields_only() {

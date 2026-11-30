@@ -281,4 +281,50 @@ describe('Gemini Social Atlas & N-Pet Arena Interactions', () => {
     for (let i = 0; i < 30; i++) squad.step(1 / 60, null);
     expect(squad.active).toBe(false);
   });
+
+  it('keeps one squad pet per Claude session and follows the main skin', () => {
+    let mainSkin = findSkin('clawd');
+    const tuning = { ...DEFAULT_TUNING, arenaAuto: 1, contextBloat: 1 };
+    const main = new Pet(tuning, mainSkin.grid, SCREEN, () => 0.5);
+    main.placeOnFloor(400);
+    const particles = new ParticleSystem(() => 0.5);
+    const squad = new FactionSquad(main, () => mainSkin, particles, () => ({ dpr: 1, particles: true }));
+
+    const a = squad.spawnSession('sess-a');
+    const b = squad.spawnSession('sess-b');
+    expect(a).toBeTruthy();
+    expect(b).toBeTruthy();
+    expect(squad.spawnSession('sess-a')).toBe(a); // 同一个会话不会重复生成
+    expect(squad.sessionIds().sort()).toEqual(['sess-a', 'sess-b']);
+    expect(squad.sessionPet('sess-a')).toBe(a);
+    expect(squad.peers.length).toBe(2);
+    expect(squad.roster().every((r) => r.skinId === 'clawd' && r.sessionId)).toBe(true);
+    expect(squad.roster().every((r) => r.leaveIn === null)).toBe(true); // 会话宠物不会超时自动退场
+
+    // 切换主宠皮肤 → 会话宠物跟着换
+    mainSkin = findSkin('miss-claude');
+    squad.restyle();
+    expect(squad.roster().every((r) => r.skinId === 'miss-claude')).toBe(true);
+
+    // 会话结束 → 只送走对应那一只
+    expect(squad.dismissSession('sess-a')).toBe(true);
+    expect(squad.sessionIds()).toEqual(['sess-b']);
+    for (let i = 0; i < 30; i++) squad.step(1 / 60, null);
+    expect(squad.sessionIds()).toEqual(['sess-b']);
+    expect(squad.sessionPet('sess-a')).toBeNull();
+  });
+
+  it('reports per-session mood and bloat for one window per pet', () => {
+    const tracker = new AgentTracker();
+    tracker.handle({ event: 'PreToolUse', session_id: 'a', cwd: '/a', t: 1000 });
+    tracker.handle({ event: 'PreToolUse', session_id: 'b', cwd: '/b', t: 2000 });
+    const stats = tracker.activeSessions(2500);
+    expect(stats.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(stats[0].cwd).toBe('/a');
+    expect(stats[0].mood).toBe('working');
+    expect(stats[0].bloat).toBeCloseTo(1 / 24, 3);
+
+    tracker.handle({ event: 'SessionEnd', session_id: 'a', cwd: '/a', t: 3000 });
+    expect(tracker.activeSessions(3500).map((s) => s.id)).toEqual(['b']);
+  });
 });

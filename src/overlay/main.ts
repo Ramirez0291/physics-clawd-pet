@@ -18,6 +18,7 @@ import {
   createBus,
   type HitRect,
   createOverlayHost,
+  fetchBalance,
   isTauri,
   loadTuning,
   openDebugPanel,
@@ -27,10 +28,12 @@ import {
 import { type Clip, loadClip } from '../render/clips';
 import { Renderer } from '../render/renderer';
 import { SKINS, findSkin } from '../skin/registry';
+import { balanceBubble, balanceErrorTitle, balanceLoading, balanceTitle } from './balance-view';
 import { Bubbles } from './bubbles';
 import { ClaudeLink } from './claude';
 import { Companion } from './companion';
 import { Minis } from './minis';
+import { playDuckSqueak } from './sound';
 import { FactionSquad, type SquadRosterItem } from './squad';
 
 /** 这些状态下动作幅度小，可以降帧省电 */
@@ -316,7 +319,13 @@ async function main() {
 
   // ---------- 小助手：报时、休息、日程、待办 ----------
 
-  const bubbles = new Bubbles(pet, () => renderer.hitRect(0), () => dndHidden, () => pet.screen);
+  // 气泡可以挂在任意一只宠物头上（一窗一宠时按会话分配）
+  const bubbles = new Bubbles(
+    pet,
+    (target) => (target && target !== pet ? renderer.hitRectFor(target, 0) : renderer.hitRect(0)),
+    () => dndHidden,
+    (target) => (target ?? pet).screen,
+  );
   const companion = new Companion(bus, pet, bubbles);
   void companion.start();
   new ClaudeLink(bus, pet, bubbles, minis, () => companion.data.claude, squad).start();
@@ -344,10 +353,54 @@ async function main() {
     return renderer.hitTest(x, y, pad) ? pet : null;
   };
 
+  const showBalance = async (target: Pet) => {
+    bubbles.post({
+      key: 'balance',
+      kind: 'claude',
+      title: balanceTitle(),
+      body: balanceLoading(),
+      buttons: [],
+      pet: target,
+    });
+    try {
+      const info = await fetchBalance();
+      const view = balanceBubble(info);
+      bubbles.post({
+        key: 'balance',
+        kind: 'claude',
+        title: view.title,
+        body: view.body,
+        buttons: [],
+        hideAfter: 12_000,
+        pet: target,
+      });
+    } catch (error) {
+      bubbles.post({
+        key: 'balance',
+        kind: 'claude',
+        title: balanceErrorTitle(),
+        body: error instanceof Error ? error.message : String(error),
+        buttons: [],
+        hideAfter: 10_000,
+        pet: target,
+      });
+    }
+  };
+
   canvas.addEventListener('contextmenu', (e) => {
-    if (!isTauri || drag || !pickPetAt(e.clientX, e.clientY)) return;
+    if (!isTauri || drag) return;
+    const target = pickPetAt(e.clientX, e.clientY);
+    if (!target) return;
     e.preventDefault();
-    void openDebugPanel().catch((error) => console.error('Could not open the tuning panel', error));
+    // Shift+右键保留旧入口：打开调教面板（托盘不可用时也有退路）
+    if (e.shiftKey) {
+      void openDebugPanel().catch((error) => console.error('Could not open the tuning panel', error));
+      return;
+    }
+    // 捏一下玩具鸭，然后查 DeepSeek 余额
+    playDuckSqueak();
+    target.cue('chime');
+    void showBalance(target);
   });
 
   canvas.addEventListener('pointerdown', (e) => {

@@ -77,6 +77,15 @@ interface Session {
   subagents: Set<string>;
 }
 
+export interface SessionStats {
+  id: string;
+  provider?: AgentProvider;
+  cwd: string;
+  mood: AgentMood;
+  bloat: number;
+  last: number;
+}
+
 /** 多久没动静就当这个会话没在干活了（长时间跑的命令中间也没有事件，所以给宽一点） */
 export const STALE_MS = 15 * 60000;
 /** 心情优先级：好几个会话同时在跑时，显示最忙的那个 */
@@ -194,6 +203,23 @@ export class AgentTracker {
       if (RANK[s.mood] > RANK[best]) best = s.mood;
     }
     return best;
+  }
+
+  /** 单个会话当前的心情与 Context 膨胀度（一窗一宠用） */
+  activeSessions(now: number): SessionStats[] {
+    const out: SessionStats[] = [];
+    for (const s of this.sessions.values()) {
+      if (now - s.last > STALE_MS) continue;
+      out.push({
+        id: s.id,
+        provider: s.provider,
+        cwd: s.cwd,
+        mood: s.mood,
+        bloat: Math.min(1, s.contextTools / 24),
+        last: s.last,
+      });
+    }
+    return out.sort((a, b) => a.last - b.last);
   }
 
   /** 给小助手窗口显示的会话列表 */

@@ -24,6 +24,15 @@ pub fn idle_ms() -> u64 {
     (secs.max(0.0) * 1000.0) as u64
 }
 
+/// 余额查询要带 Authorization 头；macOS 版暂未实现（本项目主要面向 Windows）
+pub fn http_get_auth(_url: &str, _headers: &[(&str, String)]) -> Result<Vec<u8>, String> {
+    Err(crate::lang::tr(
+        "余额查询目前仅支持 Windows",
+        "残高照会は現在 Windows のみ対応しています",
+        "Balance lookup is currently supported on Windows only",
+    ))
+}
+
 /// 完成回调交回来的结果：(HTTP 状态码, 正文) 或者 (错误域, 错误码)
 type Outcome = Result<(Option<i64>, Vec<u8>), (String, i64)>;
 

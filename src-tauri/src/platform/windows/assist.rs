@@ -67,6 +67,22 @@ fn read_failed() -> String {
 
 /// GET 一个 http(s) 地址，返回原始字节（解码交给 assist::decode_text）。自动跟随重定向、解 gzip。
 pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    http_get_with_headers(url, None)
+}
+
+/// 带自定义请求头的 GET（余额查询要用 Authorization）。头按 WinHTTP 的原始格式拼。
+pub fn http_get_auth(url: &str, headers: &[(&str, String)]) -> Result<Vec<u8>, String> {
+    let mut raw = String::new();
+    for (name, value) in headers {
+        raw.push_str(name);
+        raw.push_str(": ");
+        raw.push_str(value);
+        raw.push_str("\r\n");
+    }
+    http_get_with_headers(url, Some(&raw))
+}
+
+fn http_get_with_headers(url: &str, headers: Option<&str>) -> Result<Vec<u8>, String> {
     let wide: Vec<u16> = url.encode_utf16().collect();
     // 指针留空、长度非零：WinHTTP 直接把各部分在原字符串里的位置和长度填回来
     let mut parts = URL_COMPONENTS {
@@ -125,6 +141,13 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
         ));
         if request.0.is_null() {
             return Err(last_error(&tr("请求失败", "リクエストに失敗しました", "Request failed")));
+        }
+        if let Some(headers) = headers {
+            let wide: Vec<u16> = headers.encode_utf16().collect();
+            // 每行以 CRLF 结尾；windows-rs 会自动把切片长度传给 dwHeadersLength
+            WinHttpAddRequestHeaders(request.0, &wide, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE).map_err(|_| {
+                last_error(&tr("设置请求头失败", "リクエストヘッダーの設定に失敗しました", "Could not set request headers"))
+            })?;
         }
         // gzip / deflate 自动解压（Windows 8.1 起支持；不支持就算了）
         let decompress = 3u32.to_ne_bytes();

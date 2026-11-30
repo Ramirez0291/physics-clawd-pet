@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -8,6 +9,7 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 mod assist;
+mod balance;
 mod claude;
 mod agy;
 mod codex;
@@ -23,8 +25,29 @@ use watcher::{DeskState, Shared, OVERLAY};
 
 const DEBUG: &str = "debug";
 
+/// 是否由 Claude Code 的 SessionStart hook 自动拉起（决定最后一个会话结束后要不要自己退出）
+static AUTOSTART: AtomicBool = AtomicBool::new(false);
+/// hook 自动拉起时带进来的当前会话 id
+static INITIAL_SESSION: Mutex<Option<String>> = Mutex::new(None);
+/// hook 自动拉起时带进来的 Claude 进程 PID（SessionEnd 丢失时兜底退出）
+static INITIAL_CLAUDE_PID: Mutex<Option<u32>> = Mutex::new(None);
+
 /// 不启动宠物、只做一件事就退出的命令行用法。返回 Some(退出码) 表示已经处理了。
 pub fn cli(args: &[String]) -> Option<i32> {
+    // hook 拉起 GUI 时带的参数：记下来，继续正常启动宠物
+    if args.iter().any(|a| a == claude::AUTOSTART_FLAG) {
+        AUTOSTART.store(true, Ordering::SeqCst);
+    }
+    if let Some(i) = args.iter().position(|a| a == claude::SESSION_FLAG) {
+        if let Some(id) = args.get(i + 1).filter(|s| !s.is_empty()) {
+            *INITIAL_SESSION.lock().unwrap() = Some(id.clone());
+        }
+    }
+    if let Some(i) = args.iter().position(|a| a == claude::PID_FLAG) {
+        if let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok()) {
+            *INITIAL_CLAUDE_PID.lock().unwrap() = Some(pid);
+        }
+    }
     if args.iter().any(|a| a == "--clawd-pet-hook" || a == codex::MARKER) {
         return Some(claude::hook_main(args));
     }
@@ -703,9 +726,9 @@ fn check_tray_registration(app: AppHandle) {
 #[cfg(windows)]
 fn report_tray_problem(error: &str) {
     let hint = lang::tr(
-        "右键点击桌宠，可以打开调教面板。",
-        "デスクトップペットを右クリックすると調整パネルが開きます。",
-        "Right-click the pet to open the tuning panel.",
+        "Shift+右键点击桌宠，可以打开调教面板。",
+        "デスクトップペットを Shift+右クリックすると調整パネルが開きます。",
+        "Shift+right-click the pet to open the tuning panel.",
     );
     startup::report(&format!("{error}\n\n{hint}"));
 }
@@ -722,7 +745,12 @@ fn refresh_hook(name: &str, status: claude::HookStatus, install: impl FnOnce(boo
 
 fn setup_app(handle: &AppHandle) -> Result<(), String> {
     let token = BridgeToken(config_path(handle, "claude-bridge.json").and_then(|path| bridge_token(&path)));
-    let bridge = claude::Bridge::new(token.get().unwrap_or_default().to_string());
+    let bridge = claude::Bridge::new(
+        token.get().unwrap_or_default().to_string(),
+        AUTOSTART.load(Ordering::SeqCst),
+        INITIAL_SESSION.lock().unwrap().clone(),
+        *INITIAL_CLAUDE_PID.lock().unwrap(),
+    );
     match token.get() {
         Ok(token) => {
             bridge.start(handle.clone());
@@ -796,7 +824,8 @@ pub fn run() {
             agy_status,
             agy_install,
             agy_uninstall,
-            cc_decide
+            cc_decide,
+            balance::fetch_balance
         ])
         .setup(|app| {
             if let Err(e) = setup_app(app.handle()) {

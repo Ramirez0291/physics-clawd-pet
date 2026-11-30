@@ -15,7 +15,7 @@ use tauri::{ActivationPolicy, Manager, WebviewWindow};
 use crate::desktop::Rect;
 use crate::lang::Lang;
 
-pub use assist::{decode_system_codepage, http_get, idle_ms, pick_ics};
+pub use assist::{decode_system_codepage, http_get, http_get_auth, idle_ms, pick_ics};
 pub use desktop::{
     cursor_pos, frame_bounds, fullscreen_monitors, keep_on_top, screens, visible_windows, window_for_pids,
     window_scale, SCREEN_POLL,
@@ -177,6 +177,19 @@ pub fn ancestor_pids() -> Vec<u32> {
         }
     }
     out
+}
+
+/// macOS 上暂不按进程名识别 Claude（SessionEnd 正常时不需要；强制关闭时可能留到手动关闭）
+pub fn claude_pid_among(_ancestors: &[u32]) -> Option<u32> {
+    None
+}
+
+/// 指定 PID 的进程是否还活着
+pub fn pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
 fn parent_pid(pid: u32) -> Option<u32> {
