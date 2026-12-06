@@ -43,6 +43,19 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Verify release tag matches installer version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME;
+            const { version } = require("./src-tauri/tauri.conf.json");
+            if (tag !== "v" + version) {
+              console.error("Release tag " + tag + " does not match installer version " + version);
+              process.exitCode = 1;
+            }
+          '
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust-targets }}
