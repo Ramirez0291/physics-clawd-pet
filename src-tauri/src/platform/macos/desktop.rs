@@ -71,7 +71,7 @@ pub fn screens() -> Vec<Screen> {
     })
 }
 
-pub fn window_scale(_id: isize) -> f64 {
+pub fn window_scale(_id: isize, _webview_dpr: Option<f64>) -> f64 {
     1.0
 }
 

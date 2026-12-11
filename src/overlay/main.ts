@@ -165,14 +165,18 @@ async function main() {
 
   // 屏幕范围由 onScreens 管，这里只管画布大小和像素比
   const resize = () => {
-    renderer.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
-    pet.setPixelRatio(window.devicePixelRatio || 1);
+    const dpr = window.devicePixelRatio || 1;
+    renderer.resize(window.innerWidth, window.innerHeight, dpr);
+    pet.setPixelRatio(dpr);
+    for (const mini of minis.pets) mini.setPixelRatio(dpr);
+    for (const peer of squad.peers) peer.setPixelRatio(dpr);
   };
   const watchDpr = () => {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
       'change',
       () => {
         resize();
+        host.setViewScale(window.devicePixelRatio || 1);
         watchDpr();
       },
       { once: true },

@@ -481,12 +481,15 @@ fn desk_log(message: String) {
     let _ = startup::log(&format!("overlay: {message}"));
 }
 
-/// 前端（重新）加载完成，请把当前状态全部重发
+/// Let desktop coordinates follow the WebView's CSS scale on Windows.
 #[tauri::command]
-fn desk_ready(state: State<Shared>) {
+fn desk_set_view_scale(state: State<Shared>, dpr: f64, resync: bool) {
     let mut s = state.lock().unwrap();
-    s.resync = true;
-    s.input_resync = true;
+    s.webview_dpr = (dpr.is_finite() && dpr > 0.0).then_some(dpr);
+    if resync {
+        s.resync = true;
+        s.input_resync = true;
+    }
 }
 
 /// 托盘菜单里要随形象/状态改文字的几项
@@ -774,7 +777,7 @@ pub fn run() {
             desk_set_hits,
             desk_set_dragging,
             desk_set_carrier,
-            desk_ready,
+            desk_set_view_scale,
             desk_log,
             tray_set_skins,
             load_assistant,

@@ -130,7 +130,11 @@ mod tests {
     }
 }
 
-pub fn window_scale(id: isize) -> f64 {
+pub fn window_scale(id: isize, webview_dpr: Option<f64>) -> f64 {
+    // The WebView scale includes Windows text scaling. HWND DPI is a startup fallback.
+    if let Some(dpr) = webview_dpr {
+        return dpr;
+    }
     let dpi = unsafe { GetDpiForWindow(hwnd(id)) };
     if dpi == 0 {
         1.0

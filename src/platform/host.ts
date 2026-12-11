@@ -324,6 +324,8 @@ export interface OverlayHost {
   clock(): number;
   /** 监听都挂好了，请求原生侧把当前状态全部推一遍 */
   ready(): void;
+  /** WebView 的 CSS 像素比变了，通知原生侧重新换算桌面坐标 */
+  setViewScale(dpr: number): void;
   /** 托盘"形象"菜单：可选的皮肤和当前选中的那个 */
   setSkins(list: SkinInfo[], current: string): void;
   /** 写一行诊断日志（%TEMP%\clawd-pet-startup.log）；浏览器预览里只打到控制台 */
@@ -384,6 +386,7 @@ export async function createOverlayHost(): Promise<OverlayHost> {
       onInput: (cb) => inputCbs.push(cb),
       clock: () => performance.now(),
       ready: () => {},
+      setViewScale: () => {},
       setSkins: () => {},
       log: (message) => console.warn(message),
     };
@@ -440,7 +443,8 @@ export async function createOverlayHost(): Promise<OverlayHost> {
     onDnd: (cb) => dndCbs.push(cb),
     onInput: (cb) => inputCbs.push(cb),
     clock: () => (Number.isFinite(offset) ? performance.now() - offset : performance.now()),
-    ready: () => void invoke('desk_ready'),
+    ready: () => void invoke('desk_set_view_scale', { dpr: window.devicePixelRatio || 1, resync: true }),
+    setViewScale: (dpr) => void invoke('desk_set_view_scale', { dpr, resync: false }),
     setSkins: (list, current) => void invoke('tray_set_skins', { skins: list, current }),
     log: (message) => void invoke('desk_log', { message }).catch(() => {}),
   };

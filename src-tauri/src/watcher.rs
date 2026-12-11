@@ -26,6 +26,8 @@ pub struct DeskState {
     /// 宠物脚下的窗口，需要高频追踪它的位置
     pub carrier: Option<isize>,
     pub manual_hidden: bool,
+    /// Physical pixels per CSS pixel, as reported by the overlay WebView.
+    pub webview_dpr: Option<f64>,
     /// 前端刚加载完，需要把当前状态全部重发一遍
     pub resync: bool,
     /// 同上，给输入框检测线程用
@@ -150,7 +152,7 @@ pub fn spawn(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) 
 fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     let start = Instant::now();
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
-    let mut geo = Geometry { area: layout.rect, scale: platform::window_scale(overlay_id) };
+    let mut geo = Geometry { area: layout.rect, scale: platform::window_scale(overlay_id, None) };
     shared.lock().unwrap().overlay = Some(overlay_geo(geo.area, geo.scale, &layout.screens));
     // 前端现在知道的屏幕（坐标按 geo 算的）
     let mut active: Vec<Screen> = layout.screens;
@@ -179,9 +181,9 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     let mut revision = 0;
 
     loop {
-        let (mut hits, dragging, carrier, manual_hidden, resync) = {
+        let (mut hits, dragging, carrier, manual_hidden, webview_dpr, resync) = {
             let mut s = shared.lock().unwrap();
-            (s.hits.clone(), s.dragging, s.carrier, s.manual_hidden, std::mem::take(&mut s.resync))
+            (s.hits.clone(), s.dragging, s.carrier, s.manual_hidden, s.webview_dpr, std::mem::take(&mut s.resync))
         };
         let Some(win) = app.get_webview_window(OVERLAY) else {
             thread::sleep(Duration::from_millis(100));
@@ -227,6 +229,8 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
         };
 
         // 屏幕布局（每秒；全屏状态、任务栏变了马上）：插拔显示器、改分辨率/缩放/排列、挪任务栏
+        let mut next_area = geo.area;
+        let mut next_screens = None;
         if viewport_changed
             || fullscreen_changed
             || screens_changed
@@ -248,36 +252,43 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
                             || (r.right - l.rect.right).abs() > 2
                             || (r.bottom - l.rect.bottom).abs() > 2
                     });
-                    if (l.rect != geo.area || moved) && platform::place_overlay(&win, l.rect).is_err() {
-                        thread::sleep(Duration::from_millis(100));
-                        continue;
-                    }
-                    let next = Geometry { area: l.rect, scale: platform::window_scale(overlay_id) };
-                    if next != geo || l.screens != active {
-                        let (k, dx, dy) = desktop::remap(geo.area, geo.scale, next.area, next.scale);
-                        geo = next;
-                        active = l.screens;
-                        revision += 1;
-                        {
-                            let mut s = shared.lock().unwrap();
-                            for r in &mut s.hits {
-                                *r = [r[0] * k + dx, r[1] * k + dy, r[2] * k + dx, r[3] * k + dy];
-                            }
-                            hits = s.hits.clone();
-                            s.geometry_revision = revision;
-                            s.overlay = Some(overlay_geo(geo.area, geo.scale, &active));
-                            s.input_resync = true;
-                        }
-                        let _ = app.emit_to(
-                            OVERLAY,
-                            "desk-screens",
-                            geo.screens(&active, Some(RemapMsg { k, dx, dy }), revision),
-                        );
-                        force_platforms = true;
-                        carrier_rect = None;
+                    if (l.rect == geo.area && !moved) || platform::place_overlay(&win, l.rect).is_ok() {
+                        next_area = l.rect;
+                        next_screens = Some(l.screens);
                     }
                 }
             }
+        }
+
+        // Text scaling can change the CSS viewport while the native window stays put.
+        let next = Geometry { area: next_area, scale: platform::window_scale(overlay_id, webview_dpr) };
+        if next != geo || next_screens.as_ref().is_some_and(|screens| screens != &active) {
+            let (k, dx, dy) = desktop::remap(geo.area, geo.scale, next.area, next.scale);
+            geo = next;
+            if let Some(screens) = next_screens {
+                active = screens;
+            }
+            revision += 1;
+            {
+                let mut s = shared.lock().unwrap();
+                for r in &mut s.hits {
+                    *r = [r[0] * k + dx, r[1] * k + dy, r[2] * k + dx, r[3] * k + dy];
+                }
+                hits = s.hits.clone();
+                s.geometry_revision = revision;
+                s.overlay = Some(overlay_geo(geo.area, geo.scale, &active));
+                s.input_resync = true;
+            }
+            if !resync {
+                let _ = app.emit_to(
+                    OVERLAY,
+                    "desk-screens",
+                    geo.screens(&active, Some(RemapMsg { k, dx, dy }), revision),
+                );
+            }
+            force_platforms = true;
+            last_cursor = (i32::MIN, i32::MIN);
+            carrier_rect = None;
         }
 
         if resync {
@@ -397,5 +408,30 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
 
         let busy = hover || dragging || carrier.is_some();
         thread::sleep(Duration::from_millis(if busy { 8 } else { 16 }));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_scaling_keeps_the_work_area_and_cursor_in_webview_css_pixels() {
+        let area = Rect { left: 0, top: 0, right: 2560, bottom: 1528 };
+        let monitor = Rect { bottom: 1600, ..area };
+        let dpr = 1.65;
+        let geo = Geometry { area, scale: platform::window_scale(0, Some(dpr)) };
+        let screens = geo.screens(&[Screen { monitor, work: area, primary: true }], None, 0);
+        let screen = &screens.screens[0];
+
+        assert!((screen.right - 1552.0).abs() < 1.0);
+        assert!((screen.bottom - 927.0).abs() < 1.0);
+        assert_eq!(geo.y(1487), 1487.0 / dpr);
+
+        // A pet at the issue's old y position stays under the same physical pointer.
+        let (k, _, dy) = desktop::remap(area, 1.5, area, geo.scale);
+        let pet_y = 991.39 * k + dy;
+        assert!((pet_y - geo.y(1487)).abs() < 1.0);
+        assert!(pet_y < screen.bottom);
     }
 }
