@@ -1,7 +1,7 @@
 import { rand } from './math';
 import type { ImpactTier, PetEvent } from './pet';
 
-export type ParticleKind = 'dust' | 'debris' | 'shock' | 'heart' | 'note' | 'confetti' | 'spark' | 'smoke';
+export type ParticleKind = 'dust' | 'debris' | 'shock' | 'heart' | 'note' | 'confetti' | 'spark' | 'smoke' | 'zzz';
 
 export interface Particle {
   kind: ParticleKind;
@@ -30,6 +30,8 @@ const DEBRIS = '#b45f43';
 const HEART = '#ff6b8a';
 const GOLD = ['#f5c542', '#b07d12', '#fff4b8'];
 const NOTE = ['#f5c542', '#79c0ff', '#ff9d8f'];
+/** 深浅桌面上都看得见的灰蓝 */
+const ZZZ = '#7f93d6';
 const CONFETTI = ['#f0524f', '#f5c542', '#2fbf71', '#79c0ff', '#c084fc', '#ff9d8f', '#fffbe6'];
 const SPARK = ['#fff4b8', '#f5c542', '#ffffff', '#9fd8ff'];
 const SMOKE = ['#5b5752', '#7d7770', '#3f3c39'];
@@ -76,6 +78,7 @@ export class ParticleSystem {
     else if (ev.type === 'smoke') this.smoke(ev.x, ev.y);
     else if (ev.type === 'sweep') this.sweep(ev.x, ev.y, ev.dir);
     else if (ev.type === 'poof') this.poof(ev.x, ev.y);
+    else if (ev.type === 'zzz') this.zzz(ev.x, ev.y, ev.dir);
     else if (ev.type === 'magic') this.magic(ev.x, ev.y);
     else if (ev.type === 'charge') this.charge(ev.x, ev.y);
     else if (ev.type === 'boom') this.boom(ev.x, ev.y, ev.big);
@@ -328,6 +331,23 @@ export class ParticleSystem {
         gravity: 0,
       });
     }
+  }
+
+  /** 睡着了：一个 Z 慢慢飘上去 */
+  private zzz(x: number, y: number, dir: number) {
+    this.push({
+      kind: 'zzz',
+      x,
+      y,
+      vx: dir * 14,
+      vy: -34,
+      life: 2.4,
+      maxLife: 2.4,
+      size: 1.7,
+      color: ZZZ,
+      drag: 0.1,
+      gravity: 0,
+    });
   }
 
   /** 摇铃：一个音符飘起来，晃晃悠悠往外走 */

@@ -181,7 +181,7 @@ async function main() {
   createGroup('多宠驻场与联动', 'common', defsFor(['arenaAuto', 'arenaStaySec', 'contextBloat']));
   createGroup('抛掷手感', 'common', defsFor(['throwMul', 'floorRestitution']));
   for (const name of new Set(PARAM_DEFS.map((def) => def.group))) {
-    const view = ['行为', '小动作', '避让输入框'].includes(name) ? 'behavior'
+    const view = ['行为', '小动作', '跳伞与睡觉', '避让输入框'].includes(name) ? 'behavior'
       : ['外观', '调试显示'].includes(name) ? 'appearance' : 'physics';
     createGroup(name, view, PARAM_DEFS.filter((def) => def.group === name));
   }

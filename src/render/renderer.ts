@@ -68,6 +68,8 @@ const BEAM = ['#6d3bd7', '#b15cff', '#ff7ad9', '#fff6fb'];
 const BEAM_W = [11, 8, 5, 2];
 /** 光束旁边蹦的亮点 */
 const GLINT = ['#fff6fb', '#fee440'];
+/** 睡觉冒的 Z */
+const ZED = ['####', '..#.', '.#..', '####'];
 /** 八分音符 */
 const NOTE = ['..##.', '..#.#', '..#..', '###..', '###..'];
 
@@ -303,10 +305,12 @@ export class Renderer {
         const bm = part.bitmap;
         if (bm) {
           // 有这个表情的图就用表情图；没有的话眯眼、眨眼时换闭眼图。换了图都不再压扁
-          const face = bm.faces?.[pose.face];
+          const face = pose.openEye && part.side === pose.openEye ? undefined : bm.faces?.[pose.face];
           const closed = !face && bm.closed && pp.sy < 0.6;
           bitmaps[i] = { w: bm.w, h: bm.h, data: face ?? (closed ? bm.closed! : bm.data) };
           if (face || closed) pp.sy = 1;
+          // 睡着时身体一直在一鼓一鼓地喘气：眼睛不跟着压，细细的弧线才不会断
+          if (face && pose.face === 'sleep') pp.sy = 1 / pose.torso.sy;
         }
       } else {
         const prop = pose.props[i - np];
@@ -612,6 +616,18 @@ export class Renderer {
             this.px(p.x * d + (p.tx ?? 1) * off * s, p.y * d + (p.ty ?? 0) * off * s - up / 2, up, p.color);
           }
         }
+        continue;
+      }
+      if (p.kind === 'zzz') {
+        // Z 越飘越大，左右晃着往上走，快没了的时候变细一号
+        const u = Math.max(1, Math.round(up * (k > 0.7 ? 1 : k > 0.15 ? p.size : 1)));
+        const x0 = Math.round((p.x + Math.sin(p.life * 3.2) * 5) * d - 2 * u);
+        const y0 = Math.round(p.y * d - 2 * u);
+        this.ctx.fillStyle = p.color;
+        ZED.forEach((row, j) => [...row].forEach((ch, i) => {
+          if (ch === '#') this.ctx.fillRect(x0 + i * u, y0 + j * u, u, u);
+        }));
+        this.markDirty(x0, y0, 4 * u, 4 * u);
         continue;
       }
       if (p.kind === 'heart' || p.kind === 'note') {

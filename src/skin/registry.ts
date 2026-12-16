@@ -45,7 +45,11 @@ export const SKINS: Skin[] = Object.entries(defs)
   .map(([path, def]) => ({ ...loadSkin(withImages(path, def)), clips: clipsIn(path.split('/').at(-2)!) }))
   .sort((a, b) => Number(b.id === DEFAULT_SKIN) - Number(a.id === DEFAULT_SKIN) || a.name.localeCompare(b.name));
 
+/** 下架的形象由谁接班：以前选了它的人，打开就是接班的 */
+const REPLACED: Record<string, string> = { deepseek: 'blue-whale' };
+
 /** 找不到（比如存的皮肤被删了）就退回默认皮肤 */
 export function findSkin(id: unknown): Skin {
-  return SKINS.find((s) => s.id === id) ?? SKINS.find((s) => s.id === DEFAULT_SKIN) ?? SKINS[0];
+  const want = typeof id === 'string' && Object.hasOwn(REPLACED, id) ? REPLACED[id] : id;
+  return SKINS.find((s) => s.id === want) ?? SKINS.find((s) => s.id === DEFAULT_SKIN) ?? SKINS[0];
 }

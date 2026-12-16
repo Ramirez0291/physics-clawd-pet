@@ -9,6 +9,7 @@ import {
   BANANA_BITES,
   CHIME_GAP,
   CHIME_LEAD,
+  CHUTE_OPEN,
   COIN_BITES,
   DIVE_BREACH,
   DIVE_PLUNGE,
@@ -22,6 +23,8 @@ import {
   NORMAL,
   type Pet,
   PONDER_DING,
+  SLEEP_DOZE,
+  SLEEP_PEEK,
   STOCK_LEN,
   STRETCH_RELEASE,
   SWEEP_STROKE,
@@ -68,6 +71,8 @@ export interface Pose {
   motionTime?: number;
   /** 钻地动作时把接触面以下的像素裁掉（在窗口标题栏上也不会穿帮漏到窗口里） */
   clipFloor?: boolean;
+  /** 睡觉时睁开的那只眼睛在哪边：这一只不用表情图 */
+  openEye?: -1 | 1;
 }
 
 const ident = (): PartPose => ({ dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 });
@@ -153,6 +158,15 @@ const C = {
   star: parseHex('#fee440'),
   starHot: parseHex('#f15bb5'),
   starCore: parseHex('#fff6fb'),
+  chuteA: parseHex('#e2603f'),
+  chuteB: parseHex('#fff3df'),
+  chuteEdge: parseHex('#6e2f22'),
+  rope: parseHex('#8f8274'),
+  umbrellaA: parseHex('#4f8fe6'),
+  umbrellaB: parseHex('#7fb2f5'),
+  umbrellaEdge: parseHex('#234a86'),
+  snot: parseHex('#cdeaff'),
+  snotEdge: parseHex('#6fa9d6'),
 };
 
 /** 电脑翻开的程度：开头翻开、结尾合上，各 0.45 秒 */
@@ -552,6 +566,131 @@ function wandProps(pet: Pet, skin: Skin, out: Prop[]) {
     }
   }
   out.push({ x: tx * PX, y: ty * PX, w: PX, h: PX, rgba: C.starCore });
+}
+
+interface Run {
+  x: number;
+  y: number;
+  w: number;
+  tone: 'a' | 'b' | 'edge';
+}
+const domes = new Map<string, Run[]>();
+/**
+ * 伞面：w×h 道具像素的半个椭圆，竖着分成 gores 片、两色相间，底边一片一个小圆弧，外面描一圈深色边。
+ * 同一行里颜色相同的像素并成一段，少画几个矩形。坐标以底边中点为原点，y 向上是负的。
+ */
+function domeRuns(w: number, h: number, gores: number): Run[] {
+  const key = `${w},${h},${gores}`;
+  const old = domes.get(key);
+  if (old) return old;
+  const toneAt = (x: number, y: number): 'a' | 'b' | null => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return null;
+    const half = (w / 2) * Math.sqrt(1 - ((h - y - 0.5) / h) ** 2);
+    const u = (x + 0.5 - w / 2) / half;
+    if (Math.abs(u) > 1) return null;
+    // 越靠边的片越窄，看着是鼓的
+    const g = ((Math.asin(u) / Math.PI + 0.5) * gores) % gores;
+    if (h - y - 0.5 < Math.sin((g % 1) * Math.PI) * 2.4) return null;
+    return Math.floor(g) % 2 ? 'b' : 'a';
+  };
+  const runs: Run[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tone = toneAt(x, y);
+      if (!tone) continue;
+      const rim = !toneAt(x - 1, y) || !toneAt(x + 1, y) || !toneAt(x, y - 1) || !toneAt(x, y + 1);
+      const t = rim ? 'edge' : tone;
+      const last = runs[runs.length - 1];
+      if (last && last.y === y - h && last.tone === t && last.x + last.w === x - w / 2) last.w++;
+      else runs.push({ x: x - w / 2, y: y - h, w: 1, tone: t });
+    }
+  }
+  // 撑开、塌下来的过程会用到好些尺寸，攒太多就清掉
+  if (domes.size > 120) domes.clear();
+  domes.set(key, runs);
+  return runs;
+}
+
+/** 一根 1 像素粗的线，竖着连在一起的并成一段 */
+function lineProps(x0: number, y0: number, x1: number, y1: number, rgba: number, out: Prop[]) {
+  const n = Math.max(1, Math.abs(Math.round(y1 - y0)));
+  let from = 0;
+  for (let i = 1; i <= n + 1; i++) {
+    const at = (k: number) => Math.round(x0 + ((x1 - x0) * k) / n);
+    if (i <= n && at(i) === at(from)) continue;
+    const top = Math.round(Math.min(y0 + (Math.sign(y1 - y0) * from), y0 + Math.sign(y1 - y0) * (i - 1)));
+    out.push({ x: at(from) * PX, y: top * PX, w: PX, h: (i - from) * PX, rgba });
+    from = i;
+  }
+}
+
+/** 偶数宽度，伞面才左右对称 */
+const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+
+/** 降落伞和小雨伞。尺寸按身体宽度算，换个体型也撑得住 */
+function chuteProps(pet: Pet, skin: Skin, out: Prop[]) {
+  const c = pet.chute;
+  if (!c) return;
+  const body = skin.bodyBox;
+  const cx = Math.round((body.x + body.w / 2) * 3);
+  const head = Math.round(body.y * 3);
+  const hand = Math.round((body.w / 2 + 1) * 3);
+  const dome = (x: number, bottom: number, w: number, h: number, gores: number, pal: Record<Run['tone'], number>, flip = false) => {
+    for (const r of domeRuns(even(w), Math.max(3, Math.round(h)), gores)) {
+      const y = flip ? bottom - Math.round(h) - r.y - 1 : bottom + r.y;
+      out.push({ x: (x + r.x) * PX, y: y * PX, w: r.w * PX, h: PX, rgba: pal[r.tone] });
+    }
+  };
+  if (c.kind === 'umbrella') {
+    const pal = { a: C.umbrellaA, b: C.umbrellaB, edge: C.umbrellaEdge };
+    const open = c.state === 'open' ? smoothstep(c.t / 0.14) : 1;
+    const x = cx + pet.dir * hand;
+    const bottom = head - 8;
+    const w = body.w * (1 + 1.5 * open);
+    const flipped = c.state === 'flipped';
+    // 掀翻以后被风吹得直抖
+    const shake = flipped ? Math.round(Math.sin(pet.t * 42)) : 0;
+    const top = bottom - 11;
+    out.push({ x: x * PX, y: (top - 2) * PX, w: PX, h: (head + 6 - top) * PX, rgba: C.umbrellaEdge });
+    dome(x + shake, bottom, w, 11, 5, pal, flipped);
+    return;
+  }
+  const pal = { a: C.chuteA, b: C.chuteB, edge: C.chuteEdge };
+  const full = body.w * 6.5;
+  if (c.state === 'fold') {
+    // 伞布塌下来：先落到地上把它整个盖住，它在底下拱来拱去
+    const floor = skin.grid[1] * 3;
+    const k = smoothstep(c.t / 0.4);
+    const wiggle = k >= 1 ? Math.round(Math.sin(c.t * 26) * 1.4) : 0;
+    const breathe = k >= 1 ? Math.round(Math.sin(c.t * 19)) : 0;
+    const bottom = Math.round(head - 13 + (floor - head + 13) * k);
+    dome(cx + wiggle, bottom, full, 23 + (floor - head + 5 - 23) * k + breathe, 7, pal);
+    return;
+  }
+  const open = clamp(c.t / CHUTE_OPEN, 0, 1);
+  // 撑开时冲过头一点再弹回来
+  const pop = open < 1 ? smoothstep(open) * 1.08 : 1 + 0.08 * Math.exp(-(c.t - CHUTE_OPEN) * 7) * Math.cos((c.t - CHUTE_OPEN) * 22);
+  const w = full * (0.2 + 0.8 * pop);
+  const bottom = head - 13;
+  for (const side of [-1, 1]) {
+    for (const f of [0.14, 0.46]) lineProps(cx + side * hand, head + 2, cx + side * w * f, bottom - (f < 0.3 ? 1 : 4), C.rope, out);
+  }
+  dome(cx, bottom, w, 23 * (0.45 + 0.55 * pop), 7, pal);
+}
+
+/** 睡觉的鼻涕泡：跟着呼吸一鼓一缩 */
+function snotProps(pet: Pet, skin: Skin, breath: number, out: Prop[]) {
+  const face = skin.eyeBox ?? skin.bodyBox;
+  const r = 1 + Math.round(3 * breath);
+  const x0 = Math.round((face.x + face.w / 2) * 3) + pet.dir * (2 + r);
+  const y0 = Math.round((face.y + face.h) * 3) + 2;
+  for (let y = -r; y <= r; y++) {
+    const half = Math.floor(Math.sqrt((r + 0.4) ** 2 - y * y));
+    const inner = Math.floor(Math.sqrt(Math.max(0, (r - 0.6) ** 2 - y * y)));
+    out.push({ x: (x0 - half) * PX, y: (y0 + y) * PX, w: (half * 2 + 1) * PX, h: PX, rgba: C.snotEdge, torso: true });
+    if (Math.abs(y) < r) out.push({ x: (x0 - inner) * PX, y: (y0 + y) * PX, w: (inner * 2 + 1) * PX, h: PX, rgba: C.snot, torso: true });
+  }
+  if (r >= 3) out.push({ x: (x0 - 1) * PX, y: (y0 - 1) * PX, w: PX, h: PX, rgba: C.spark, torso: true });
 }
 
 /** 脸红：每只眼睛下面一小块，稍微偏外 */
@@ -1163,6 +1302,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
   let eyeSquint = blinking(t) ? 0.25 : 1;
   let eyeLookScale = 1;
   let clipFloor = false;
+  let openEye: -1 | 0 | 1 = 0;
 
   const each = (fn: (pp: PartPose, part: Skin['parts'][number], i: number) => void) =>
     skin.parts.forEach((part, i) => fn(parts[i], part, i));
@@ -1201,6 +1341,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
         torso.dx = Math.sin(t * 7) * 0.5;
         eyeSquint = 0.5;
       }
+      if (pet.groggy > 0) eyeSquint = 0.4;
       break;
     }
     case 'walk': {
@@ -1255,6 +1396,16 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       break;
     }
     case 'held': {
+      if (pet.groggy > 0) {
+        // 还没睡醒：手脚软趴趴地耷拉着，跟着晃
+        each((pp, part, i) => {
+          if (part.role === 'leg') pp.dx = Math.sin(t * 3 + i) * 0.3;
+          else if (part.role === 'arm') pp.dy = 2;
+        });
+        eyeSquint = 0.25;
+        eyeLookScale = 0;
+        break;
+      }
       each((pp, part, i) => {
         if (part.role === 'leg') {
           pp.dy = 0.5 + Math.sin(t * 14 + i) * 0.5;
@@ -1270,6 +1421,30 @@ export function computePose(pet: Pet, skin: Skin): Pose {
     }
     case 'air': {
       const sp = Math.hypot(pet.vel.x, pet.vel.y);
+      if (pet.groggy > 0) {
+        each((pp, part) => {
+          if (part.role === 'arm') pp.dy = -1;
+        });
+        eyeSquint = 0.25;
+        eyeLookScale = 0;
+        break;
+      }
+      if (pet.chute?.state === 'open') {
+        // 吊在伞下：手往上抓着绳子，腿悠闲地晃
+        const umbrella = pet.chute.kind === 'umbrella';
+        each((pp, part) => {
+          if (part.role === 'arm') {
+            const holds = !umbrella || part.side === pet.dir;
+            pp.dy = holds ? -3.2 : -0.5 + Math.sin(t * 9) * 0.5;
+          } else if (part.role === 'leg') {
+            pp.dx = Math.sin(t * 3.4 + part.order * 0.5) * 0.35;
+            pp.dy = -0.35 + Math.sin(t * 4.2 + part.order * 1.6) * 0.35;
+          }
+        });
+        chuteProps(pet, skin, props);
+        break;
+      }
+      chuteProps(pet, skin, props);
       each((pp, part, i) => {
         if (part.role === 'leg') {
           pp.dy = Math.sin(t * 18 + i * 1.7) * 0.5;
@@ -1295,6 +1470,38 @@ export function computePose(pet: Pet, skin: Skin): Pose {
         each((pp, part) => {
           if (part.role === 'leg') pp.dy = -0.5;
         });
+      }
+      chuteProps(pet, skin, props);
+      break;
+    }
+    case 'sleep': {
+      // 打瞌睡：眼皮打架，点两下头，慢慢趴下去；睡着后肚皮贴地、小脚摊开，一鼓一鼓地喘气
+      const tm = pet.modeTime;
+      const gap = skin.grid[1] - (skin.bodyBox.y + bodyH);
+      const down = smoothstep((tm - 0.9) / (SLEEP_DOZE - 0.9));
+      const nod = tm < 0.9 ? Math.max(0, Math.sin((tm / 0.9) * Math.PI * 4 - 0.6)) * 0.9 : 0;
+      const breath = 0.5 - 0.5 * Math.cos(Math.max(0, tm - SLEEP_DOZE) * 1.85);
+      torso.dy = gap * down;
+      torso.sy = (bodyH - nod - down * (1.1 - 0.9 * breath)) / bodyH;
+      torso.sx = 1 + 0.04 * down;
+      each((pp, part) => {
+        if (part.role === 'leg') {
+          // 外侧两只脚从身子两边露出来一点
+          pp.dx = part.side * 2.4 * down;
+          pp.sy = 1 - 0.5 * down;
+          pp.dy = (part.rect[3] / 4) * down;
+        } else if (part.role === 'arm') {
+          // 手臂耷拉着，但别平摊到地上，不然整个看着像顶帽子
+          pp.dy = 0.7 * down;
+          pp.dx = -part.side * 0.5 * down;
+        }
+      });
+      eyeSquint = tm < 0.3 ? 0.7 : 0.4;
+      eyeLookScale = 0;
+      if (pet.peekedAt !== null) {
+        openEye = pet.peekSide;
+      } else if (pet.asleep) {
+        snotProps(pet, skin, breath, props);
       }
       break;
     }
@@ -1988,12 +2195,21 @@ export function computePose(pet: Pet, skin: Skin): Pose {
   each((pp, part) => {
     if (part.role !== 'eye') return;
     const gaze = part.gaze ?? 1;
+    if (openEye !== 0 && part.side === openEye) {
+      // 睁一只眼：眼皮慢慢抬起来一半多，瞟光标一眼，再合上
+      const since = t - (pet.peekedAt ?? t);
+      const lid = Math.min(smoothstep(since / 0.18), smoothstep((SLEEP_PEEK - since) / 0.25));
+      pp.dx += look.x * 0.8 * gaze;
+      pp.dy += look.y * 0.5 * gaze;
+      pp.sy *= 0.2 + 0.65 * lid;
+      return;
+    }
     pp.dx += look.x * eyeLookScale * gaze;
     pp.dy += look.y * 0.6 * eyeLookScale * gaze;
     pp.sy *= eyeSquint;
   });
 
-  const pose: Pose = { torso, parts, props, face: faceFor(pet), ...(clipFloor ? { clipFloor: true } : {}) };
+  const pose: Pose = { torso, parts, props, face: faceFor(pet), ...(clipFloor ? { clipFloor: true } : {}), ...(openEye ? { openEye } : {}) };
   return skin.category === 'humanoid' ? adaptHumanoidPose(pet, skin, pose) : pose;
 }
 
@@ -2001,6 +2217,11 @@ export function computePose(pet: Pet, skin: Skin): Pose {
 function faceFor(pet: Pet): Expression {
   const tm = pet.modeTime;
   if (pet.taDa > 0 && (pet.mode === 'land' || pet.mode === 'idle')) return 'happy';
+  if (pet.groggy > 0 && (pet.mode === 'held' || pet.mode === 'air' || pet.mode === 'idle')) return 'sleep';
+  if (pet.mode === 'air' && pet.chute) {
+    if (pet.chute.state === 'flipped') return 'cry';
+    return pet.chute.t < 0.35 ? 'surprised' : 'happy';
+  }
   switch (pet.mode) {
     case 'idle':
       return pet.dizzy > 0 ? 'wince' : 'smile';
@@ -2055,6 +2276,8 @@ function faceFor(pet: Pet): Expression {
     }
     case 'stretch':
       return tm > 0.5 && tm < STRETCH_RELEASE ? 'yawn' : 'smile';
+    case 'sleep':
+      return tm < 0.9 ? 'smile' : 'sleep';
     case 'zap':
       return Math.floor(pet.t * 30) % 2 ? 'wince' : 'surprised';
     case 'knock':

@@ -75,26 +75,31 @@ export type Mode =
   | 'zap' // Claude Code 出错：被电得直哆嗦，然后摔倒
   | 'knock' // Claude Code 等你批准：跑到终端窗口上跺脚
   | 'sweep' // Claude Code 压缩上下文：拿扫帚扫地
+  | 'sleep' // 没人用电脑了：趴下睡觉
   | 'magic' // 万圣节彩蛋：戴上魔法帽，掏出魔杖放激光
   | 'clip'; // 播片：一段画好的 GIF 顶替程序化的样子（见 render/clips.ts）
 
 /** 发呆时会随机做的小动作。皮肤在 skin.json 的 actions 里挑自己会做哪些。 */
 export type Activity =
   | 'laptop' | 'stocks' | 'coin' | 'read' | 'write' | 'guard' | 'think' | 'perch' | 'peek' | 'hop'
-  | 'banana' | 'alchemy' | 'scroll' | 'mcp' | 'ponder' | 'spout' | 'dive';
+  | 'banana' | 'alchemy' | 'scroll' | 'mcp' | 'ponder' | 'spout' | 'dive'
+  // 这两个不参加随机抽签：跳伞在高处往下掉时触发，睡觉在没人用电脑时触发
+  | 'parachute' | 'sleep';
 export const ACTIVITIES: readonly Activity[] = [
   'laptop', 'stocks', 'coin', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'hop',
   'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+  'parachute', 'sleep',
 ];
 /** 皮肤没写 actions 时会做的 */
 export const DEFAULT_ACTIVITIES: readonly Activity[] = ['laptop', 'stocks', 'coin'];
-/** 随机挑小动作时的权重 */
+/** 随机挑小动作时的权重，0 = 不随机挑 */
 const ACTIVITY_WEIGHT: Record<Activity, number> = {
   laptop: 0.4, stocks: 0.3, coin: 0.3, read: 0.35, write: 0.35, guard: 0.1, think: 0.2, perch: 0.5, peek: 0.35, hop: 0.2,
   banana: 0.4, alchemy: 0.35, scroll: 0.35, mcp: 0.35, ponder: 0.4, spout: 0.35, dive: 0.65,
+  parachute: 0, sleep: 0,
 };
 const FLOOR_ACTIVITIES: ReadonlySet<Activity> = new Set([
-  'laptop', 'stocks', 'read', 'write', 'guard', 'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive',
+  'laptop', 'stocks', 'read', 'write', 'guard', 'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive', 'sleep',
 ]);
 
 /** 玩电脑类的小动作（电脑摆在 dir 那一侧的地上） */
@@ -200,6 +205,47 @@ export function wandGeom(grid: readonly [number, number], dir: 1 | -1, aim: numb
   return { hx, hy, tx: hx + dir * Math.cos(aim) * L, ty: hy + Math.sin(aim) * L };
 }
 
+/**
+ * 伞：canopy 是正经降落伞，umbrella 是小雨伞，撑一会儿就被风掀翻，接着脸着地。
+ * open 撑着 → flipped 掀翻了（只有雨伞） / fold 落地后伞布塌下来盖住它（只有降落伞）
+ */
+export type ChuteKind = 'canopy' | 'umbrella';
+export interface Chute {
+  kind: ChuteKind;
+  state: 'open' | 'flipped' | 'fold';
+  /** 进入当前状态多久了 */
+  t: number;
+  /** 水平飘的速度 */
+  drift: number;
+  /** 开伞那一下带进来的摆动（弧度，带方向），慢慢衰减 */
+  kick: number;
+}
+/** 伞撑开要多久 */
+export const CHUTE_OPEN = 0.25;
+/** 落地后伞布塌下来、它再钻出来，一共多久 */
+export const CHUTE_FOLD = 1.1;
+/** 小雨伞撑多久被掀翻；离地太近就提前翻，免得让它安全落地 */
+const UMBRELLA_HOLD = 0.6;
+const UMBRELLA_MIN_FALL = 150;
+/** 这个下落速度区间里才开伞：太慢还没掉起来，太快来不及掏 */
+const CHUTE_VY_MIN = 280;
+const CHUTE_VY_MAX = 1900;
+/** 吊在伞下左右摆：角频率和平时的幅度（弧度） */
+const CHUTE_SWING_RATE = 2.7;
+const CHUTE_SWING = 0.15;
+
+/** 睡觉：打瞌睡多久才真的趴下睡着，多久冒一个 Z */
+export const SLEEP_DOZE = 1.8;
+const SLEEP_ZZZ = 1.7;
+/** 光标凑近时睁一只眼看多久，看完多久之内不再理它 */
+export const SLEEP_PEEK = 1.7;
+const SLEEP_PEEK_REST = 5;
+/** 人回来之后（键鼠又动了），再赖这么久才起床 */
+const SLEEP_LINGER: [number, number] = [12, 25];
+/** 睡着被拎起来懵多久；在半空中最多再睡多久 */
+const GROGGY_HELD = 1.6;
+const GROGGY_AIR = 0.35;
+
 /** 跟着 Claude Code 干活的小动作，时长先设成"一直"，Claude 收工时再收尾 */
 const UNTIL_DONE = 1e6;
 
@@ -223,6 +269,7 @@ export type PetEvent =
   | { type: 'smoke'; x: number; y: number }
   | { type: 'sweep'; x: number; y: number; dir: number }
   | { type: 'poof'; x: number; y: number }
+  | { type: 'zzz'; x: number; y: number; dir: number }
   | { type: 'magic'; x: number; y: number }
   | { type: 'charge'; x: number; y: number }
   | { type: 'boom'; x: number; y: number; big: boolean }
@@ -238,6 +285,8 @@ export interface LaunchState {
   vy: number;
   rot: number;
   angVel: number;
+  /** 这一跳开不开伞：不写 = 看运气，null = 不开。重放时照上次的来 */
+  chute?: ChuteKind | null;
 }
 
 /** 各个面上"站正"时的旋转角（y 轴向下，正角度=顺时针） */
@@ -283,11 +332,12 @@ const GROUNDED: ReadonlySet<Mode> = new Set([
   'sweep',
   'clip',
   'magic',
+  'sleep',
 ]);
 /** 这些状态下光标在头顶来回蹭就算摸摸 */
 const RUBBABLE: ReadonlySet<Mode> = new Set([
   'idle', 'walk', 'land', 'petted', 'laptop', 'stocks', 'coin', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'hop',
-  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive', 'pout', 'gossip',
+  'banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'spout', 'dive', 'pout', 'gossip', 'sleep',
 ]);
 /** 这些状态下挡住输入框会主动让开 */
 const AVOIDING: ReadonlySet<Mode> = new Set([
@@ -304,6 +354,7 @@ const AVOIDING: ReadonlySet<Mode> = new Set([
   'stretch',
   'sign',
   'sweep',
+  'sleep',
 ]);
 /** 这些状态可以马上被提醒动作打断；其他状态（飞着、被拎着、落地硬直）等站稳了再做 */
 const CUEABLE: ReadonlySet<Mode> = new Set([
@@ -322,6 +373,7 @@ const CUEABLE: ReadonlySet<Mode> = new Set([
   'sign',
   'knock',
   'sweep',
+  'sleep',
 ]);
 
 interface Hold {
@@ -439,6 +491,24 @@ export class Pet {
   private magicSparks = 0;
   private magicCharges = 0;
   private seekTime = 0;
+
+  /** 撑着的伞（null = 没有） */
+  chute: Chute | null = null;
+  /** 这一次腾空开不开伞：undefined 还没决定 */
+  private chutePlan: ChuteKind | null | undefined = undefined;
+  /** 这一次腾空是 launch 出来的（开伞的结果要记进 lastLaunch，重放才一样） */
+  private launched = false;
+
+  /** 键鼠多久没动了（秒），由外面告诉它 */
+  userIdle = 0;
+  /** 睡着时被弄醒，还要懵多久 */
+  groggy = 0;
+  /** 睁一只眼的时刻（null = 闭着），和睁的是哪边（-1 左 / 1 右） */
+  peekedAt: number | null = null;
+  peekSide: -1 | 1 = 1;
+  private peekAgainAt = 0;
+  private cursorNear = false;
+  private lingerLeft = 0;
   /** 摸摸：光标在头顶的移动记录 */
   private rub = { x: NaN, y: NaN, dir: 0, flips: [] as number[], lastAt: -Infinity, heart: 0 };
 
@@ -641,6 +711,16 @@ export class Pet {
   setInputZone(z: Bounds | null) {
     this.inputZone = z;
     this.fleeAgainAt = 0;
+  }
+
+  /** 键鼠多久没动了（毫秒，整个系统的） */
+  setUserIdle(ms: number) {
+    this.userIdle = Math.max(0, ms) / 1000;
+  }
+
+  /** 真的睡着了（不算刚开始打瞌睡） */
+  get asleep(): boolean {
+    return this.mode === 'sleep' && this.modeTime >= SLEEP_DOZE;
   }
 
   /** 调试用：马上做某个小动作。站在面上才行，返回是否成功。 */
@@ -889,6 +969,7 @@ export class Pet {
     const vy = -Math.sqrt(2 * g * h);
     const air = this.airtime(vy, h);
     this.setMode('air');
+    this.chutePlan = null;
     this.vel = { x: 0, y: vy };
     // 往后翻：朝向的反方向转一圈，落地前转完
     this.angVel = (-this.dir * TAU) / (air * 0.85);
@@ -906,11 +987,16 @@ export class Pet {
     return tUp + tApex + tDown;
   }
 
+  /** 头顶冒感叹号。还没睡醒的时候不冒，等醒过来那一下再冒 */
+  private alarm() {
+    if (this.groggy <= 0) this.emote = { kind: '!', t: 0 };
+  }
+
   private loseSupport() {
     this.setMode('air');
     this.vel = { x: 0, y: 0 };
     this.angVel = 0;
-    this.emote = { kind: '!', t: 0 };
+    this.alarm();
     if (this.windowPlay) this.windowDropUntil = this.t + 1.2;
     this.events.push({ type: 'dropped' });
   }
@@ -981,6 +1067,8 @@ export class Pet {
     this.squash = 0;
     this.squashVel = 0;
     this.setMode('air');
+    this.chutePlan = s.chute;
+    this.launched = true;
     this.lastLaunch = { ...s };
   }
 
@@ -993,8 +1081,13 @@ export class Pet {
     const dy = y - cy;
     const c = Math.cos(-rot);
     const s = Math.sin(-rot);
-    const gx = c * dx - s * dy;
-    const gy = s * dx + c * dy;
+    let gx = c * dx - s * dy;
+    let gy = s * dx + c * dy;
+    if (this.chute) {
+      // 揪住的是伞：伞一收就够不着身体了，算抓在身体离得最近的地方
+      gx = clamp(gx, -this.halfW, this.halfW);
+      gy = clamp(gy, -this.halfH, this.halfH);
+    }
     // 平衡角：让身体中心挂在抓取点正下方。抓在中心附近时就保持直立。
     const restRot = Math.hypot(gx, gy) < this.halfH * 0.35 ? 0 : -Math.PI / 2 - Math.atan2(gy, gx);
     let phi = wrapAngle(restRot - rot);
@@ -1021,7 +1114,7 @@ export class Pet {
     this.hitstop = 0;
     this.squash *= 0.5;
     this.setMode('held');
-    this.emote = { kind: '!', t: 0 };
+    this.alarm();
     this.events.push({ type: 'grab' });
   }
 
@@ -1041,6 +1134,7 @@ export class Pet {
 
     if (isClick) {
       this.setMode('air');
+      this.groggy = Math.min(this.groggy, 0.05);
       this.vel = h.wasOn === 'floor' ? { x: 0, y: -650 } : { x: 0, y: 0 };
       this.angVel = 0;
       this.clampInside();
@@ -1072,6 +1166,8 @@ export class Pet {
       angVel: w + tvx * T.throwSpin,
     };
     this.launch(launch);
+    // 睡着被扔出去：飞了一截才惊醒
+    this.groggy = Math.min(this.groggy, GROGGY_AIR);
     this.events.push({ type: 'throw', vx: tvx, vy: tvy });
   }
 
@@ -1100,6 +1196,13 @@ export class Pet {
     if (this.taDa > 0) this.taDa -= dt;
     if (this.mode !== 'held' && this.dizzy > 0) this.dizzy = Math.max(0, this.dizzy - dt);
     this.bloat += (this.targetBloat - this.bloat) * approach(4, dt);
+    if (this.groggy > 0) {
+      this.groggy -= dt;
+      if (this.groggy <= 0) {
+        this.groggy = 0;
+        if (this.mode === 'held' || this.mode === 'air') this.startle();
+      }
+    }
 
     // 果冻弹簧（半隐式欧拉）
     this.squashVel += (-T.squashStiffness * this.squash - T.squashDamping * this.squashVel) * dt;
@@ -1186,6 +1289,13 @@ export class Pet {
       case 'magic':
         this.stepMagic(dt);
         break;
+      case 'sleep':
+        this.stepSleep(dt);
+        break;
+      case 'land':
+        if (this.chute) this.stepChuteFold(dt);
+        this.stepRecover();
+        break;
       case 'clip':
         if (this.modeTime >= this.modeDuration) this.setMode('idle', rand(this.tuning.idleMin, this.tuning.idleMax, this.rng));
         break;
@@ -1202,6 +1312,13 @@ export class Pet {
       this.beamEnd = null;
       this.events.push({ type: 'poof', x: this.pos.x, y: this.pos.y - this.halfH });
     }
+    // 落地、被拎走：伞收掉
+    this.dropChute();
+    this.chutePlan = undefined;
+    this.launched = false;
+    // 睡着的时候被拎起来、脚下的窗口没了：还没醒
+    if (this.asleep && (m === 'held' || m === 'air')) this.groggy = m === 'held' ? GROGGY_HELD : GROGGY_AIR;
+    this.peekedAt = null;
     this.mode = m;
     this.modeTime = 0;
     this.modeDuration = duration;
@@ -1259,7 +1376,7 @@ export class Pet {
       const feet = { x: this.pos.x, y: this.pos.y + this.halfH };
       this.lean = 0;
       this.launch({ x: this.pos.x, y: this.pos.y, vx, vy, rot: this.rot, angVel: vx * T.throwSpin * 1.5 });
-      this.emote = { kind: '!', t: 0 };
+      this.alarm();
       this.events.push({ type: 'fling', x: feet.x, y: feet.y, vx, vy });
       return true;
     }
@@ -1309,7 +1426,10 @@ export class Pet {
     let g = T.gravity;
     if (this.vel.y > 0) g *= T.fallGravityMul;
     if (Math.abs(this.vel.y) < T.apexSpeed) g *= T.apexGravityMul;
-    this.vel.y += g * dt;
+    const toGround = this.groundBelow() - (this.pos.y + this.halfH);
+    if (!this.chute) this.maybeOpenChute(toGround);
+    const floating = this.chute ? this.stepChute(dt, toGround) : false;
+    if (!floating) this.vel.y += g * dt;
 
     const drag = Math.max(0, 1 - T.airDrag * dt);
     this.vel.x *= drag;
@@ -1329,7 +1449,7 @@ export class Pet {
 
     // 快落地时像猫一样自动转正
     const toFloor = this.groundBelow() - (this.pos.y + this.halfH);
-    if (this.vel.y > 0 && toFloor < T.rightingDistance) {
+    if (!floating && this.vel.y > 0 && toFloor < T.rightingDistance) {
       const target = nearestEquivalent(this.rot, 0);
       const a = approach(T.airRighting, dt);
       this.rot += (target - this.rot) * a;
@@ -1341,6 +1461,108 @@ export class Pet {
     if (this.mode === 'air' && !screenAt(this.world, this.pos.x, this.pos.y)) {
       this.pos = keepInside(this.world, this.pos, 0, 0);
     }
+  }
+
+  /** 从高处往下掉、会用伞、离地够高：看运气掏伞。一次腾空只决定一回 */
+  private maybeOpenChute(toGround: number) {
+    const T = this.tuning;
+    if (this.chutePlan === null || !this.actions.has('parachute') || this.groggy > 0) return;
+    const vy = this.vel.y;
+    if (vy < CHUTE_VY_MIN || vy > CHUTE_VY_MAX || Math.abs(this.vel.x) > CHUTE_VY_MAX) return;
+    // 说好了要开的（自己跳的、重放）矮一点也开
+    if (toGround < (this.chutePlan ? UMBRELLA_MIN_FALL : T.chuteMinHeight)) return;
+    if (this.chutePlan === undefined) {
+      // 赶着去提醒人的时候不慢悠悠地飘
+      const open = !this.pendingCue && this.rng() < T.chuteChance;
+      this.chutePlan = open ? (this.rng() < T.umbrellaChance ? 'umbrella' : 'canopy') : null;
+      if (this.launched && this.lastLaunch) this.lastLaunch.chute = this.chutePlan;
+    }
+    if (this.chutePlan === null) return;
+    const kind = this.chutePlan;
+    this.chutePlan = null;
+    this.rot = wrapAngle(this.rot);
+    this.angVel = 0;
+    this.pendingTaDa = false;
+    // 伞先刹住，身体还往前冲：往前甩起来
+    const kick = clamp(-this.vel.x / 2500, -0.45, 0.45);
+    this.chute = { kind, state: 'open', t: 0, drift: this.vel.x, kick };
+    // 绳子一绷：整个身子被拽长
+    this.squashAngle = -Math.PI / 2;
+    this.squash = Math.min(this.squash, -0.28);
+    this.squashVel = 0;
+    const top = this.chuteTop();
+    this.events.push({ type: 'poof', x: top.x, y: top.y });
+  }
+
+  /** 伞大概在哪儿（收伞、开伞的那团烟冒在这里） */
+  private chuteTop(): Vec2 {
+    const r = this.halfH + this.cell * (this.chute?.kind === 'umbrella' ? 4 : 8);
+    const rot = this.rot + this.visRot;
+    return { x: this.pos.x + Math.sin(rot) * r, y: this.pos.y - Math.cos(rot) * r };
+  }
+
+  private dropChute() {
+    if (!this.chute) return;
+    const at = this.chute.state === 'fold' ? { x: this.pos.x, y: this.pos.y } : this.chuteTop();
+    this.chute = null;
+    this.events.push({ type: 'poof', x: at.x, y: at.y });
+  }
+
+  /** 吊在伞下飘。返回 false 表示伞已经不管用了（雨伞被掀翻），照常往下掉 */
+  private stepChute(dt: number, toGround: number): boolean {
+    const T = this.tuning;
+    const c = this.chute!;
+    c.t += dt;
+    if (c.state !== 'open') return false;
+    if (c.kind === 'umbrella' && (c.t >= UMBRELLA_HOLD || toGround < UMBRELLA_MIN_FALL)) {
+      c.state = 'flipped';
+      c.t = 0;
+      this.emote = { kind: '!', t: 0 };
+      this.squash = Math.max(this.squash, 0.2);
+      return false;
+    }
+    const open = clamp(c.t / CHUTE_OPEN, 0, 1);
+    const sink = T.chuteFallSpeed * (c.kind === 'umbrella' ? 1.6 : 1);
+    this.vel.y += (sink - this.vel.y) * approach(10 * open, dt);
+    c.drift += (Math.sign(c.drift || this.dir) * 22 - c.drift) * approach(2.5, dt);
+    // 钟摆：伞匀速飘，身子在下面晃
+    const L = this.halfH + this.cell * 8;
+    const amp = CHUTE_SWING * open * Math.sign(c.kick || -this.dir) + c.kick * Math.exp(-0.9 * c.t);
+    const swing = amp * Math.sin(CHUTE_SWING_RATE * c.t);
+    const swingVel = amp * CHUTE_SWING_RATE * Math.cos(CHUTE_SWING_RATE * c.t);
+    this.vel.x = c.drift - L * swingVel * open;
+    this.rot += (nearestEquivalent(this.rot, swing) - this.rot) * approach(12, dt);
+    this.angVel = 0;
+    return true;
+  }
+
+  /** 落地后伞布慢慢塌下来盖住它，再"噗"地收掉，钻出来亮个相 */
+  private stepChuteFold(dt: number) {
+    this.chute!.t += dt;
+    if (this.modeTime >= this.modeDuration) this.taDa = 0.7;
+  }
+
+  /** 跳伞：使劲往上蹦，到头往下掉时开伞 */
+  private jumpWithChute(): boolean {
+    const T = this.tuning;
+    const kind: ChuteKind = this.rng() < T.umbrellaChance ? 'umbrella' : 'canopy';
+    if (this.side !== 'floor') {
+      this.leaveSurface();
+      this.chutePlan = kind;
+      return true;
+    }
+    const ceiling = ceilingAbove(this.world, this.pos.x, this.pos.y);
+    const room = ceiling ? this.pos.y - ceiling.c - this.halfH * 1.5 : Infinity;
+    // 开伞高度之外，多留一截给它先掉起来
+    const h = clamp(T.chuteMinHeight + 160, 0, Math.max(0, room));
+    this.setMode('air');
+    this.vel = { x: 0, y: -Math.sqrt(2 * T.gravity * h) };
+    this.angVel = 0;
+    this.chutePlan = kind;
+    this.squashAngle = -Math.PI / 2;
+    this.squash = Math.min(this.squash, -0.2);
+    this.events.push({ type: 'leap' });
+    return true;
   }
 
   /** 正下方最近的落脚处（窗口顶边或屏幕底） */
@@ -1428,12 +1650,15 @@ export class Pet {
       }
     };
 
-    if (impact >= T.splatSpeed) {
+    const chute = this.chute;
+    const flop = chute?.state === 'flipped';
+    if (impact >= T.splatSpeed || flop) {
       stand();
       this.setMode('splat', T.splatHold);
       this.hitstop = T.hitstopSplat;
       this.dizzy = Math.max(this.dizzy, T.splatHold + 1.2);
-      this.kickSquash(impact, 'floor');
+      // 雨伞翻了之后掉得不算快，也要摔得够扁
+      this.kickSquash(flop ? Math.max(impact, T.splatSpeed * 0.7) : impact, 'floor');
       this.impact('splat', contact, NORMAL.floor, impact);
       return;
     }
@@ -1468,7 +1693,13 @@ export class Pet {
       }
     }
     stand();
-    this.setMode('land', T.softLandHold);
+    if (chute?.kind === 'canopy') {
+      this.chute = null;
+      this.setMode('land', CHUTE_FOLD);
+      this.chute = { ...chute, state: 'fold', t: 0 };
+    } else {
+      this.setMode('land', T.softLandHold);
+    }
     this.kickSquash(impact, 'floor');
     this.impact('soft', contact, NORMAL.floor, impact);
     if (this.pendingTaDa) {
@@ -1500,6 +1731,8 @@ export class Pet {
     }
     this.vel.x = -this.vel.x * T.wallRestitution;
     this.angVel = -this.angVel * 0.5;
+    // 吊着伞碰到墙：换个方向飘
+    if (this.chute) this.chute.drift = Math.abs(this.chute.drift) * (side === 'left' ? 1 : -1);
     this.kickSquash(speed, side);
     this.impact('wall', contact, NORMAL[side], speed);
   }
@@ -1577,6 +1810,7 @@ export class Pet {
     const T = this.tuning;
     const dirSign = this.vel.x >= 0 ? 1 : -1;
     this.setMode('air');
+    this.chutePlan = null;
     this.vel = { x: this.vel.x * 0.5, y: -T.rollPopHop };
     let target = nearestEquivalent(this.rot, 0);
     if ((target - this.rot) * dirSign < 0.6) target += TAU * dirSign;
@@ -1664,6 +1898,8 @@ export class Pet {
       } else if (this.mode === 'idle' && this.agentMood !== 'idle' && this.dizzy <= 0) {
         this.followMood();
       } else if (this.mode === 'idle' && this.dizzy <= 0) {
+        // 好久没人碰电脑了：睡一觉
+        if (T.sleepAfter > 0 && this.userIdle >= T.sleepAfter && this.startActivity('sleep')) return;
         if (this.side === 'floor' && this.rng() < T.platformJumpChance && this.jumpToPlatform()) return;
         if (this.rng() < T.activityChance && this.startActivity()) return;
         this.setMode('walk', rand(T.walkMin, T.walkMax, this.rng));
@@ -1737,6 +1973,8 @@ export class Pet {
       }
     }
     this.setMode('air');
+    // 算好了落点的跳跃，半路开伞就跳不上去了
+    this.chutePlan = null;
     if (this.windowPlay) this.windowLeapUntil = this.t + 1;
     this.vel = { x: (tx - this.pos.x) / Math.max(0.05, horizontalTravel), y: vy };
     this.angVel = 0;
@@ -1842,6 +2080,57 @@ export class Pet {
     }
   }
 
+  // ---------- 睡觉 ----------
+
+  /** 睡着了被折腾醒：一激灵 */
+  private startle() {
+    this.emote = { kind: '!', t: 0 };
+    this.squashAngle = -Math.PI / 2;
+    this.squash = Math.min(this.squash, -0.22);
+    this.squashVel = 0;
+  }
+
+  /** 趴着睡：隔一会儿冒个 Z；光标凑过来就睁一只眼，没事又闭上；人回来一阵子了才起床伸懒腰 */
+  private stepSleep(dt: number) {
+    // 有事找人（头顶有气泡）、Claude 开工了：醒
+    if (this.attentive || this.agentMood !== 'idle') {
+      this.setMode('idle', 0.5);
+      return;
+    }
+    if (!this.asleep) return;
+    const since = this.modeTime - SLEEP_DOZE;
+    const c = this.cursor;
+    const near = !!c && Math.hypot(c.x - this.pos.x, c.y - this.pos.y) < this.halfW * 3;
+    if (this.peekedAt !== null && this.t - this.peekedAt > SLEEP_PEEK) {
+      this.peekedAt = null;
+      this.peekAgainAt = this.t + SLEEP_PEEK_REST;
+    }
+    if (near && !this.cursorNear && this.peekedAt === null && this.t >= this.peekAgainAt) {
+      this.peekedAt = this.t;
+      this.peekSide = c!.x < this.pos.x ? -1 : 1;
+    }
+    this.cursorNear = near;
+
+    while (since >= (this.bites + 1) * SLEEP_ZZZ) {
+      this.bites++;
+      if (this.peekedAt === null) {
+        this.events.push({
+          type: 'zzz',
+          x: this.pos.x + this.dir * this.halfW * 0.6,
+          y: this.pos.y - this.halfH * 0.7,
+          dir: this.dir,
+        });
+      }
+    }
+
+    // 键鼠又动起来了：再赖一会儿床
+    if (this.userIdle < 5) this.lingerLeft -= dt;
+    if (this.lingerLeft <= 0 && this.peekedAt === null) {
+      this.bites = 0;
+      this.setMode('stretch', STRETCH_TIME);
+    }
+  }
+
   // ---------- 摸摸 ----------
 
   /**
@@ -1884,6 +2173,12 @@ export class Pet {
   }
 
   private startPetted() {
+    if (this.asleep) {
+      // 睡着了被摸：不吵醒它，梦里冒颗爱心
+      this.rub.flips = [];
+      this.events.push({ type: 'heart', x: this.pos.x, y: this.pos.y - this.halfH, nx: 0, ny: -1 });
+      return;
+    }
     this.setMode('petted');
     this.rub.lastAt = this.t;
     this.rub.heart = 0;
@@ -1927,12 +2222,21 @@ export class Pet {
     let m = want;
     if (m && !can(m)) return false;
     if (!m) {
-      const options = ACTIVITIES.filter(can);
+      const options = ACTIVITIES.filter((a) => ACTIVITY_WEIGHT[a] > 0 && can(a));
       let r = this.rng() * options.reduce((s, a) => s + ACTIVITY_WEIGHT[a], 0);
       m = options.find((a) => (r -= ACTIVITY_WEIGHT[a]) < 0) ?? options[options.length - 1];
       if (!m) return false;
     }
     if (m === 'hop') return this.jumpToPlatform();
+    if (m === 'parachute') return this.jumpWithChute();
+    if (m === 'sleep') {
+      this.bites = 0;
+      this.lingerLeft = rand(SLEEP_LINGER[0], SLEEP_LINGER[1], this.rng);
+      this.peekAgainAt = 0;
+      this.cursorNear = false;
+      this.setMode('sleep', UNTIL_DONE);
+      return true;
+    }
     if (LAPTOP_MODES.has(m)) {
       this.dir = this.laptopSide();
       // 开盘前先随机走一段，屏幕上一开始就有行情

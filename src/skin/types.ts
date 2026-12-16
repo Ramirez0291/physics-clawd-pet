@@ -13,8 +13,8 @@ export const PART_ROLES: readonly PartRole[] = ['body', 'eye', 'arm', 'leg'];
  * 表情：程序化动作按状态挑一个，眼睛、嘴巴的部件可以给每种表情画一张像素图（faces）。
  * smile 是平时的样子，就是部件本来的 pixels。没画的表情退回平时的样子。
  */
-export type Expression = 'smile' | 'happy' | 'surprised' | 'wince' | 'cry' | 'smug' | 'focus' | 'eat' | 'yawn';
-export const EXPRESSIONS: readonly Expression[] = ['smile', 'happy', 'surprised', 'wince', 'cry', 'smug', 'focus', 'eat', 'yawn'];
+export type Expression = 'smile' | 'happy' | 'surprised' | 'wince' | 'cry' | 'smug' | 'focus' | 'eat' | 'yawn' | 'sleep';
+export const EXPRESSIONS: readonly Expression[] = ['smile', 'happy', 'surprised', 'wince', 'cry', 'smug', 'focus', 'eat', 'yawn', 'sleep'];
 
 export type Polygon = [number, number][];
 export type SkinCategory = 'creature' | 'humanoid';

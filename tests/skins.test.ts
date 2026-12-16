@@ -27,7 +27,7 @@ const run = (pet: Pet, seconds: number) => {
 
 describe('皮肤注册表', () => {
   it('收进了内置皮肤，默认皮肤排第一', () => {
-    expect(SKINS.map((s) => s.id)).toEqual(expect.arrayContaining(['clawd', 'clawd-dsh', 'deepseek', 'miss-claude', 'blue-whale']));
+    expect(SKINS.map((s) => s.id)).toEqual(expect.arrayContaining(['clawd', 'clawd-dsh', 'miss-claude', 'blue-whale']));
     expect(SKINS[0].id).toBe(DEFAULT_SKIN);
   });
 
@@ -76,7 +76,11 @@ describe('皮肤注册表', () => {
   it('找不到的皮肤退回默认', () => {
     expect(findSkin('no-such-skin').id).toBe(DEFAULT_SKIN);
     expect(findSkin(undefined).id).toBe(DEFAULT_SKIN);
-    expect(findSkin('deepseek').id).toBe('deepseek');
+  });
+
+  it('以前选了 DeepSeek 娘的，换成接班的蓝鲸', () => {
+    expect(SKINS.some((s) => s.id === 'deepseek')).toBe(false);
+    expect(findSkin('deepseek').id).toBe('blue-whale');
   });
 });
 

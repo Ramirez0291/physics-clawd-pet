@@ -16,7 +16,7 @@ function make() {
 
 describe('拟人动作类别', () => {
   it('人形皮肤有独立类别，Clawd 系列保持宠物行为', () => {
-    for (const id of ['miss-claude', 'deepseek']) expect(findSkin(id).category).toBe('humanoid');
+    for (const id of ['miss-claude', 'blue-whale']) expect(findSkin(id).category).toBe('humanoid');
     for (const id of ['clawd', 'clawd-dsh']) expect(findSkin(id).category ?? 'creature').toBe('creature');
   });
 

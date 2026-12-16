@@ -34,7 +34,7 @@ const HUMANOID_CHAMPION: Record<AgentProvider, string> = {
 export function skinProvider(skinId: string): AgentProvider {
   if (skinId === 'gemini' || skinId === 'gemini-star') return 'agy';
   if (skinId === 'codex' || skinId === 'knotty') return 'codex';
-  if (skinId === 'deepseek' || skinId === 'blue-whale' || skinId === 'mini-whale' || skinId === 'clawd-dsh') return 'dsh';
+  if (skinId === 'blue-whale' || skinId === 'mini-whale' || skinId === 'clawd-dsh') return 'dsh';
   return 'claude';
 }
 

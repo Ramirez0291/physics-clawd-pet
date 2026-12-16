@@ -3,7 +3,7 @@ import { DEFAULT_TUNING } from '../src/engine/params';
 import { Pet } from '../src/engine/pet';
 import { computePose } from '../src/engine/pose';
 import { findSkin } from '../src/skin/registry';
-import { EXPRESSIONS, type Skin, type SkinDef, loadSkin } from '../src/skin/types';
+import { type Skin, type SkinDef, loadSkin } from '../src/skin/types';
 
 const STEP = 1 / 120;
 const W = 1600;
@@ -50,22 +50,27 @@ describe('像素图部件', () => {
   });
 });
 
-describe('DeepSeek 娘：拟人骨骼', () => {
-  const skin = findSkin('deepseek');
-  const idx = (id: string) => skin.parts.findIndex((p) => p.id === id);
+/** 皮肤作者能用的拟人骨骼字段：肩关节、会晃又拖在地上的尾巴、电脑放腿上。内置皮肤没有全用上，这里拼一只小的 */
+const rig = loadSkin({
+  id: 'rig',
+  name: 'rig',
+  grid: [10, 14],
+  laptop: 'lap',
+  palette: { a: '#4d6bfe' },
+  parts: [
+    { id: 'tail', role: 'body', rect: [8, 11, 2, 3], color: 'a', pivot: [8, 13], sway: { amp: 8 }, anchored: true },
+    { id: 'legL', role: 'leg', rect: [3, 11, 1, 3], color: 'a' },
+    { id: 'legR', role: 'leg', rect: [6, 11, 1, 3], color: 'a' },
+    { id: 'body', role: 'body', rect: [3, 1, 4, 10], color: 'a' },
+    { id: 'armL', role: 'arm', rect: [2, 6, 1, 4], color: 'a', pivot: [2.5, 6] },
+    { id: 'armR', role: 'arm', rect: [7, 6, 1, 4], color: 'a', pivot: [7.5, 6] },
+    { id: 'ahoge', role: 'body', rect: [4.5, 0, 1, 1], color: 'a', pivot: [5, 1], sway: { amp: 12 } },
+  ],
+});
 
-  it('是像素风，比 Clawd 高，手臂有肩关节、眼睛有闭眼图', () => {
-    expect(skin.id).toBe('deepseek');
-    expect(skin.pixelArt).toBe(true);
-    expect(skin.grid[1]).toBeGreaterThan(skin.grid[0]);
-    const arms = skin.parts.filter((p) => p.role === 'arm');
-    expect(arms.map((a) => a.side).sort()).toEqual([-1, 1]);
-    expect(arms.every((a) => a.pivot)).toBe(true);
-    expect(skin.parts.filter((p) => p.role === 'eye').every((e) => e.bitmap?.closed)).toBe(true);
-    // 脚贴着网格底边
-    const feet = Math.max(...skin.parts.filter((p) => p.role === 'leg').map((p) => p.rect[1] + p.rect[3]));
-    expect(feet).toBeCloseTo(skin.grid[1]);
-  });
+describe('拟人骨骼', () => {
+  const skin = rig;
+  const idx = (id: string) => skin.parts.findIndex((p) => p.id === id);
 
   it('伸懒腰时双手绕肩举过头顶，不再平移', () => {
     const pet = makePet(skin);
@@ -118,14 +123,7 @@ describe('DeepSeek 娘：拟人骨骼', () => {
     expect(() => loadSkin({ ...tiny({ color: 'a' }), laptop: 'desk' as 'lap' })).toThrow(/电脑/);
   });
 
-  it('表情跟着状态变，眼睛和嘴都画了表情图', () => {
-    const mouth = skin.parts[idx('mouth')];
-    for (const e of EXPRESSIONS.filter((x) => x !== 'smile')) expect(mouth.bitmap?.faces?.[e]).toBeDefined();
-    for (const id of ['eyeL', 'eyeR']) {
-      for (const e of ['happy', 'surprised', 'wince', 'cry', 'smug', 'yawn'] as const) {
-        expect(skin.parts[idx(id)].bitmap?.faces?.[e]).toBeDefined();
-      }
-    }
+  it('表情跟着状态变', () => {
     const faceIn = (setup: (p: Pet) => void) => {
       const pet = makePet(skin);
       setup(pet);

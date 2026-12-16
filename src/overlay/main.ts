@@ -21,6 +21,7 @@ import {
   isTauri,
   loadTuning,
   openDebugPanel,
+  idleMs,
   saveTuning,
   type ScreenInfo,
 } from '../platform/host';
@@ -34,7 +35,7 @@ import { Minis } from './minis';
 import { FactionSquad, type SquadRosterItem } from './squad';
 
 /** 这些状态下动作幅度小，可以降帧省电 */
-const CALM_MODES = new Set(['idle', 'walk', 'laptop', 'stocks', 'coin', 'sign', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'scroll', 'gossip']);
+const CALM_MODES = new Set(['idle', 'walk', 'laptop', 'stocks', 'coin', 'sign', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'scroll', 'gossip', 'sleep']);
 
 /** 固定物理步长：与显示器刷新率无关 */
 const STEP = 1 / 120;
@@ -95,7 +96,7 @@ function simulateScreens(s: Bounds): Bounds[] {
   ];
 }
 
-/** 可重复的测试投掷（相对宠物所在那块屏幕的尺寸），调参时用来做 A/B 对比 */
+/** 可重复的测试投掷（相对宠物所在那块屏幕的尺寸），调参时用来做 A/B 对比，所以不会半路开伞 */
 const PRESETS: Record<string, (w: number, h: number) => LaunchState> = {
   drop: (w, h) => ({ x: w * 0.5, y: h * 0.08, vx: 0, vy: 0, rot: 0, angVel: 0 }),
   throwRight: (w, h) => ({ x: w * 0.25, y: h * 0.55, vx: 3200, vy: -900, rot: 0, angVel: 6 }),
@@ -286,6 +287,10 @@ async function main() {
     pet.setPlatforms(clipToScreens(list, world, MIN_PLATFORM));
   });
   host.onInput((zone) => pet.setInputZone(zone));
+  // 键鼠多久没动了：决定它睡不睡觉
+  window.setInterval(() => {
+    if (skin.actions.includes('sleep')) void idleMs().then((ms) => pet.setUserIdle(ms));
+  }, 2000);
 
   const carrierSampler = new VelocitySampler(300);
   let carrierLatest: CarrierSample | null = null;
@@ -471,7 +476,7 @@ async function main() {
         const make = msg.arg ? PRESETS[msg.arg] : undefined;
         if (make) {
           const l = make(w, h);
-          pet.launch({ ...l, x: l.x + scr.left, y: l.y + scr.top });
+          pet.launch({ ...l, x: l.x + scr.left, y: l.y + scr.top, chute: null });
         }
         break;
       }
@@ -606,7 +611,8 @@ async function main() {
     !minis.active &&
     !squad.active &&
     CALM_MODES.has(pet.mode) &&
-    particles.list.length === 0 &&
+    // 睡觉一直在冒 Z，飘得很慢，不用为它满帧跑
+    particles.list.every((p) => p.kind === 'zzz') &&
     !renderer.animating &&
     pet.emote === null &&
     pet.hitstop <= 0 &&

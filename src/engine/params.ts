@@ -99,6 +99,13 @@ export const DEFAULT_TUNING = {
   arenaStaySec: 12,
   contextBloat: 1,
 
+  // 跳伞与睡觉
+  chuteChance: 0.35,
+  umbrellaChance: 0.2,
+  chuteMinHeight: 320,
+  chuteFallSpeed: 130,
+  sleepAfter: 180,
+
   // 避让输入框
   avoidInput: 1,
   inputMargin: 24,
@@ -240,6 +247,12 @@ export const PARAM_DEFS: ParamDef[] = [
   b('小动作', 'arenaAuto', '多 AI 联动自动召唤对应阵营角色', '同时运行 Claude/Codex/Gemini/DeepSeek 时，自动召唤对应阵营搭档同屏互动'),
   r('小动作', 'arenaStaySec', '联动搭档退场延时(s)', 0, 120, 1, '其他 AI 一轮干完回到空闲后，自动召唤来的二号搭档再留场庆祝多久就蹦跳退场'),
   b('小动作', 'contextBloat', 'Context 膨胀吃撑变胖', '工具调用越多身体越圆润蹒跚，压缩上下文后噗地瘦回原形'),
+
+  r('跳伞与睡觉', 'chuteChance', '高处掉落开伞概率', 0, 1, 0.05, '只有会跳伞的形象才开；0 = 从不'),
+  r('跳伞与睡觉', 'umbrellaChance', '掏错成小雨伞的概率', 0, 1, 0.05, '开伞时有多大可能掏出一把小雨伞，撑一下就翻，脸着地'),
+  r('跳伞与睡觉', 'chuteMinHeight', '开伞最低高度', 150, 1000, 10, '离落脚处至少这么高才来得及开伞'),
+  r('跳伞与睡觉', 'chuteFallSpeed', '伞下飘落速度', 40, 600, 10),
+  r('跳伞与睡觉', 'sleepAfter', '多久没动键鼠就睡(s)', 0, 1800, 10, '0 = 从不睡觉'),
 
   b('避让输入框', 'avoidInput', '避开正在输入的输入框'),
   r('避让输入框', 'inputMargin', '避让余量(px)', 0, 200, 2),

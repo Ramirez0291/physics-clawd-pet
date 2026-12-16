@@ -11,10 +11,26 @@ Clawd is a desktop pet you can pick up and throw. A gentle toss and it lands on 
 
 [中文](#中文) · [English](#english)
 
-| | | | |
-| :---: | :---: | :---: | :---: |
-| <img src="skins/clawd/gif/clawd-jump.gif" alt="Clawd jumps" height="150"> | <img src="skins/clawd-dsh/gif/clawd-dsh-think.gif" alt="Clawd? thinking" height="150"> | <img src="skins/miss-claude/gif/miss-claude-pet.gif" alt="miss.claude being petted" height="150"> |
-| [Clawd](skins/clawd/README.md) | [Clawd?](skins/clawd-dsh/README.md) | [miss.claude](skins/miss-claude/README.md) |
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="skins/clawd/gif/clawd-dangle.gif" alt="Clawd dangling from the cursor, then dropped" width="170"><br>拎起来甩 · Dangle</td>
+    <td align="center" width="25%"><img src="skins/clawd/gif/clawd-parachute.gif" alt="Clawd drifting down under a parachute" width="170"><br>跳伞 · Parachute</td>
+    <td align="center" width="25%"><img src="skins/clawd/gif/clawd-umbrella.gif" alt="Clawd’s umbrella flips and it lands on its face" width="170"><br>掏错伞 · Wrong umbrella</td>
+    <td align="center" width="25%"><img src="skins/clawd/gif/clawd-sleep.gif" alt="Clawd napping and opening one eye at the cursor" width="170"><br>睡觉 · Nap</td>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><img src="skins/clawd-dsh/gif/clawd-dsh-think.gif" alt="Clawd? wagging its tail while thinking" width="170"><br><a href="skins/clawd-dsh/README.md">Clawd?</a></td>
+    <td align="center" width="25%"><img src="skins/mini-whale/gif/mini-whale-dive.gif" alt="The DeepSeek whale diving into the floor" width="170"><br><a href="skins/mini-whale/README.md">DeepSeek · 求索鲸</a></td>
+    <td align="center" width="25%"><img src="skins/gemini-star/gif/gemini-star-mcp.gif" alt="The Gemini star scattering app icons" width="170"><br><a href="skins/gemini-star/README.md">Gemini · 四角星</a></td>
+    <td align="center" width="25%"><img src="skins/knotty/gif/knotty-ponder.gif" alt="The OpenAI knot spinning under a progress bar" width="170"><br><a href="skins/knotty/README.md">OpenAI · 六花结</a></td>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><img src="skins/miss-claude/gif/miss-claude-pet.gif" alt="miss.claude being petted" width="170"><br><a href="skins/miss-claude/README.md">miss.claude</a></td>
+    <td align="center" width="25%"><img src="skins/blue-whale/gif/blue-whale-walk.gif" alt="DeepSeek walking" width="170"><br><a href="skins/blue-whale/README.md">DeepSeek</a></td>
+    <td align="center" width="25%"><img src="skins/gemini/gif/gemini-coin.gif" alt="Gemini eating a token" width="170"><br><a href="skins/gemini/README.md">Gemini</a></td>
+    <td align="center" width="25%"><img src="skins/codex/gif/codex-guard.gif" alt="Codex raising a shield" width="170"><br><a href="skins/codex/README.md">Codex · 白盾</a></td>
+  </tr>
+</table>
 
 </div>
 
@@ -34,6 +50,8 @@ Windows 右下角没看见图标，先点时钟旁边的 **^** 看看。还找�
 平时 Clawd 沿着任务栏走，到了 Mac 上就沿着程序坞那一边走。光标从它面前经过，眼睛也跟着转。在它头上来回晃两下就是摸头。抓住一条腿，它会倒过来晃。松手时鼠标带点速度，就能把它甩出去。撞上墙或天花板，它有时会贴住，再蹬一脚翻下来。
 
 它也会把窗口的标题栏当落脚点。等它站上去，慢慢拖动窗口，它就跟着走。拖快了突然停手，窗口刹住了，它还在飞。miss.claude 和DeepSeek会坐在标题栏上晃腿，也会探头看看下面，再屈膝跳到旁边的窗口。 [DeepSeek](skins/blue-whale/README.md)
+
+Clawd 从高处掉下来，有时会撑开降落伞慢慢飘。也有掏错的时候，掏出来一把小雨伞，撑两下就翻了，照样脸着地。三分钟没人碰键鼠，它就趴下睡觉。光标凑过去，它睁一只眼看看，又闭上。睡着时把它扔出去，它会在半空中惊醒。多久睡着、多大概率开伞，都能在调教面板的「跳伞与睡觉」里改。
 
 几块屏幕它都能逛，哪块在全屏打游戏或放视频，它就绕开哪块。点到桌宠外面，点击照样交给原来的窗口。它也能避开你正在打字的输入框。Mac 上要先从菜单栏打开「避开正在输入的文本框…」，再授予辅助功能权限。
 
@@ -80,7 +98,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ### 自制皮肤
 
-在源码的 `skins/` 下建一个目录，放进 `skin.json`。下次运行开发版或重新打包，形象菜单里就会出现它。最简单的做法是照着 Clawd 画几个色块，标好身体、眼睛和四肢，走路和翻滚交给引擎。想画细一点，可以像 DeepSeek 娘那样用分层像素图，也可以像 miss.claude 那样用透明 PNG 裁片和动作图集。 [Clawd 配置](skins/clawd/skin.json) · [DeepSeek 像素图脚本](scripts/skins/deepseek.mjs) · [miss.claude 的做法](skins/miss-claude/README.md) · [皮肤字段](src/skin/types.ts)
+在源码的 `skins/` 下建一个目录，放进 `skin.json`。下次运行开发版或重新打包，形象菜单里就会出现它。最简单的做法是照着 Clawd 画几个色块，标好身体、眼睛和四肢，走路和翻滚交给引擎。想画细一点，可以像求索鲸那样用分层像素图，也可以像 miss.claude 那样用透明 PNG 裁片和动作图集。 [Clawd 配置](skins/clawd/skin.json) · [求索鲸像素图脚本](scripts/skins/mini-whale.mjs) · [miss.claude 的做法](skins/miss-claude/README.md) · [皮肤字段](src/skin/types.ts)
 
 ### 许可
 
@@ -104,6 +122,8 @@ On Windows, check the **^** beside the clock if you can’t find the tray icon. 
 Clawd walks along the taskbar, or along the top of the Dock on a Mac, where it drops to the bottom of the screen when it walks off either end and climbs back up later. Its eyes follow your cursor. Wiggle the cursor over its head to pet it, or pick it up by a leg and let it dangle. Keep the mouse moving as you let go to throw it. A hard hit against the wall or ceiling can leave it clinging there until it kicks off again.
 
 Window title bars double as ledges. Wait until Clawd lands on one and move the window gently. It comes along for the ride. Stop too suddenly and the window stops before Clawd does. Switch to miss.claude to see her sit on the title bar, peek over the edge or crouch before jumping to the next window.
+
+When Clawd falls from high up, it sometimes opens a parachute and drifts down. Sometimes it grabs a tiny umbrella by mistake, which flips inside out and drops it on its face. Leave the keyboard and mouse alone for three minutes and it lies down for a nap. Bring the cursor close and it opens one eye, then goes back to sleep. Throw it while it’s asleep and it wakes up in midair. The parachute odds and nap delay are in the Tuning panel.
 
 The pet crosses between monitors and stays off any screen running a full-screen app. Clicks outside the pet go through to the window underneath. It can also move away from the text box you’re typing in. On Mac, enable that from the menu bar and grant Accessibility permission.
 
@@ -169,7 +189,7 @@ tests/         Frontend tests
 
 ### Make a skin
 
-Add a `skin.json` in a new directory under `skins/` in the source tree. It shows up in the Character menu the next time you run the development build or rebuild the app. Clawd is a good starting point. The engine can animate a character made of a few colored rectangles once it knows which parts are the body, eyes, arms and legs. For more detail, use layered pixel art like  PNG parts and motion atlases like miss.claude. [Clawd’s skin](skins/clawd/skin.json) · [miss.claude’s notes](skins/miss-claude/README.md) · [Skin fields](src/skin/types.ts)
+Add a `skin.json` in a new directory under `skins/` in the source tree. It shows up in the Character menu the next time you run the development build or rebuild the app. Clawd is a good starting point. The engine can animate a character made of a few colored rectangles once it knows which parts are the body, eyes, arms and legs. For more detail, use layered pixel art like the DeepSeek whale, or transparent PNG parts and motion atlases like miss.claude. [Clawd’s skin](skins/clawd/skin.json) · [DeepSeek whale script](scripts/skins/mini-whale.mjs) · [miss.claude’s notes](skins/miss-claude/README.md) · [Skin fields](src/skin/types.ts)
 
 ### License
 
