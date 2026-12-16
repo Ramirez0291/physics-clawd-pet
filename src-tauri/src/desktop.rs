@@ -33,10 +33,34 @@ pub struct Screen {
     pub monitor: Rect,
     /// 去掉任务栏（macOS：菜单栏和程序坞）之后的工作区
     pub work: Rect,
+    /// 工作区下面那一条没被占满时，真正占着地方的那块（macOS 底部的程序坞，左右两边是空的）。
+    /// Windows 的任务栏是一整条，为 None。
+    pub dock: Option<Rect>,
     pub primary: bool,
 }
 
-/// 覆盖层的摆法：宠物能去的屏幕，以及覆盖层要铺的范围（这些屏幕工作区的外接矩形）
+/// 程序坞两边的空当至少这么宽才让宠物下去（宠物默认 96 宽）
+const MIN_PIT: i32 = 120;
+
+impl Screen {
+    /// 程序坞左右两边、工作区下面的空地：从程序坞上走出来会掉到这里，一直到屏幕最底下
+    pub fn pits(&self) -> Vec<Rect> {
+        let Some(dock) = self.dock else { return vec![] };
+        let (top, bottom) = (self.work.bottom, self.monitor.bottom);
+        [(self.work.left, dock.left), (dock.right, self.work.right)]
+            .into_iter()
+            .filter(|(left, right)| right - left >= MIN_PIT && bottom > top)
+            .map(|(left, right)| Rect { left, top, right, bottom })
+            .collect()
+    }
+
+    /// 宠物能去的范围的外接矩形：工作区，加上程序坞两边的空地
+    pub fn area(&self) -> Rect {
+        self.pits().iter().fold(self.work, |a, p| a.union(p))
+    }
+}
+
+/// 覆盖层的摆法：宠物能去的屏幕，以及覆盖层要铺的范围（这些屏幕 area() 的外接矩形）
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub rect: Rect,
@@ -47,7 +71,7 @@ pub struct Layout {
 /// 一块能去的都没有返回 None（隐藏覆盖层）。
 pub fn layout(screens: &[Screen], fullscreen: &[Rect]) -> Option<Layout> {
     let screens: Vec<Screen> = screens.iter().filter(|s| !fullscreen.contains(&s.monitor)).copied().collect();
-    let rect = screens.iter().map(|s| s.work).reduce(|a, b| a.union(&b))?;
+    let rect = screens.iter().map(|s| s.area()).reduce(|a, b| a.union(&b))?;
     Some(Layout { rect, screens })
 }
 
@@ -65,10 +89,10 @@ pub fn viewport(screens: &[Screen], current: Rect, anchor: Option<(f64, f64)>) -
                     && y < s.monitor.bottom as f64
             })
         })
-        .or_else(|| screens.iter().find(|s| s.work == current))
+        .or_else(|| screens.iter().find(|s| s.area() == current))
         .or_else(|| screens.iter().find(|s| s.primary))
         .or_else(|| screens.first())
-        .map_or(current, |s| s.work)
+        .map_or(current, |s| s.area())
 }
 
 /// 覆盖层从 (old, old_scale) 挪到 (new, new_scale) 后，同一个屏幕上的点 CSS 坐标怎么变：
@@ -180,7 +204,7 @@ mod tests {
 
     fn screen(l: i32, t: i32, r: i32, b: i32, taskbar: i32, primary: bool) -> Screen {
         let monitor = Rect { left: l, top: t, right: r, bottom: b };
-        Screen { monitor, work: Rect { bottom: b - taskbar, ..monitor }, primary }
+        Screen { monitor, work: Rect { bottom: b - taskbar, ..monitor }, dock: None, primary }
     }
 
     #[test]
@@ -196,6 +220,29 @@ mod tests {
         assert_eq!(only_main.screens, vec![main]);
 
         assert!(layout(&[main, side], &[main.monitor, side.monitor]).is_none());
+    }
+
+    #[test]
+    fn empty_space_beside_the_dock_is_part_of_the_area() {
+        let dock = Rect { left: 448, top: 930, right: 1063, bottom: 982 };
+        let mac = Screen { dock: Some(dock), ..screen(0, 0, 1512, 982, 52, true) };
+        assert_eq!(
+            mac.pits(),
+            vec![
+                Rect { left: 0, top: 930, right: 448, bottom: 982 },
+                Rect { left: 1063, top: 930, right: 1512, bottom: 982 },
+            ]
+        );
+        assert_eq!(mac.area(), mac.monitor);
+        assert_eq!(layout(&[mac], &[]).unwrap().rect, mac.monitor);
+        assert_eq!(viewport(&[mac], mac.area(), None), mac.area());
+
+        // 程序坞几乎占满整条：两边挤不下宠物，和以前一样只用工作区
+        let full = Screen { dock: Some(Rect { left: 60, right: 1452, ..dock }), ..mac };
+        assert!(full.pits().is_empty());
+        assert_eq!(full.area(), full.work);
+        // 没有程序坞（Windows、自动隐藏）
+        assert_eq!(Screen { dock: None, ..mac }.area(), mac.work);
     }
 
     #[test]

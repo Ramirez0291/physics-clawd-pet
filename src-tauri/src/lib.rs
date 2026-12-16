@@ -50,6 +50,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
 const ASSISTANT: &str = "assistant";
 
 /// 覆盖层：铺满所有屏幕的工作区（不含任务栏）的外接矩形，宠物可以在几块屏幕之间走来走去。
+/// macOS 上程序坞两边空着时还要往下铺到屏幕底边，宠物会从程序坞上掉下去。
 /// 故意不盖任务栏，避免被系统当成全屏程序（压住任务栏、吞掉通知）。
 /// 之后屏幕变了、某块屏幕上开了全屏程序，由观察线程重新摆。
 fn create_overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -70,7 +71,7 @@ fn create_overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 right: pos.x + size.width as i32,
                 bottom: pos.y + size.height as i32,
             };
-            desktop::Layout { rect: work, screens: vec![desktop::Screen { monitor: work, work, primary: true }] }
+            desktop::Layout { rect: work, screens: vec![desktop::Screen { monitor: work, work, dock: None, primary: true }] }
         }
     };
     #[cfg(target_os = "macos")]

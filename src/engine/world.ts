@@ -20,6 +20,17 @@ export interface Bounds {
   bottom: number;
 }
 
+/** 一块屏幕的工作区 */
+export interface Display extends Bounds {
+  /** 工作区下面还能去的空地：macOS 程序坞左右两边。程序坞因此成了一个台子，走到头会掉下来 */
+  pits?: readonly Bounds[];
+}
+
+/** 能去的一块矩形，和它属于哪块屏幕 */
+export interface Area extends Bounds {
+  screen: Display;
+}
+
 /** 一段边界：side 决定外面在哪边（地面 = 外面在下面，左墙 = 外面在左边） */
 export interface Seg {
   side: Side;
@@ -40,7 +51,9 @@ export interface Link {
 }
 
 export interface World {
-  screens: Bounds[];
+  screens: Display[];
+  /** 拼成世界的所有矩形：每块屏幕的工作区和它的 pits */
+  areas: Area[];
   segs: Seg[];
 }
 
@@ -65,19 +78,22 @@ function subtract(a: number, b: number, cuts: [number, number][]): [number, numb
 }
 
 /** 拼出边界。屏幕之间挨着（或重叠）的地方不算边界 */
-export function buildWorld(input: Bounds[]): World {
+export function buildWorld(input: Display[]): World {
   let screens = input.filter((s) => s.right - s.left >= EPS && s.bottom - s.top >= EPS);
   // 窗口还没显示出来时尺寸可能是 0：先给一块 1×1 的，等真正的屏幕尺寸来了再换
   if (!screens.length) {
     const o = input[0] ?? { left: 0, top: 0 };
     screens = [{ left: o.left, top: o.top, right: o.left + 1, bottom: o.top + 1 }];
   }
+  const area = (b: Bounds, screen: Display): Area =>
+    ({ left: b.left, top: b.top, right: b.right, bottom: b.bottom, screen });
+  const areas = screens.flatMap((s) => [s, ...(s.pits ?? [])].map((b) => area(b, s)));
   const raw: Seg[] = [];
   const push = (side: Side, c: number, a: number, b: number, cuts: [number, number][]) => {
     for (const [p0, p1] of subtract(a, b, cuts)) raw.push({ side, c, a: p0, b: p1, lo: null, hi: null });
   };
-  for (const r of screens) {
-    const others = screens.filter((q) => q !== r);
+  for (const r of areas) {
+    const others = areas.filter((q) => q !== r);
     // 每条边：外面紧挨着的那一侧落在别的屏幕里的部分去掉
     push('floor', r.bottom, r.left, r.right,
       others.filter((q) => q.top <= r.bottom + EPS && q.bottom > r.bottom).map((q) => [q.left, q.right]));
@@ -119,7 +135,7 @@ export function buildWorld(input: Bounds[]): World {
       s[end] = found;
     }
   }
-  return { screens, segs };
+  return { screens, areas, segs };
 }
 
 /** 从 side 的 end 那头拐到 next 这种面，是不是凸角 */
@@ -136,16 +152,20 @@ function isConvex(side: Side, end: 'lo' | 'hi', next: Side): boolean {
   }
 }
 
-/** 点所在的屏幕（含边上），不在任何屏幕里为 null */
-export function screenAt(w: World, x: number, y: number): Bounds | null {
-  return w.screens.find((s) => x >= s.left && x <= s.right && y >= s.top && y <= s.bottom) ?? null;
+/** 点所在的屏幕（含边上和程序坞两边的空地），不在任何屏幕里为 null */
+export function screenAt(w: World, x: number, y: number): Display | null {
+  return w.areas.find((s) => x >= s.left && x <= s.right && y >= s.top && y <= s.bottom)?.screen ?? null;
 }
 
 /** 离点最近的屏幕 */
-export function nearestScreen(w: World, x: number, y: number): Bounds {
-  let best = w.screens[0];
+export function nearestScreen(w: World, x: number, y: number): Display {
+  return nearestArea(w, x, y).screen;
+}
+
+function nearestArea(w: World, x: number, y: number): Area {
+  let best = w.areas[0];
   let bestD = Infinity;
-  for (const s of w.screens) {
+  for (const s of w.areas) {
     const d = Math.hypot(x - clamp(x, s.left, s.right), y - clamp(y, s.top, s.bottom));
     if (d < bestD) {
       bestD = d;
@@ -187,7 +207,7 @@ export function ceilingAbove(w: World, x: number, y: number): Seg | null {
 export function keepInside(w: World, p: { x: number; y: number }, ex: number, ey: number): { x: number; y: number } {
   let { x, y } = p;
   if (!screenAt(w, x, y)) {
-    const s = nearestScreen(w, x, y);
+    const s = nearestArea(w, x, y);
     x = clamp(x, s.left + Math.min(ex, (s.right - s.left) / 2), s.right - Math.min(ex, (s.right - s.left) / 2));
     y = clamp(y, s.top + Math.min(ey, (s.bottom - s.top) / 2), s.bottom - Math.min(ey, (s.bottom - s.top) / 2));
   }

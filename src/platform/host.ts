@@ -3,6 +3,7 @@
 
 import type { Vec2 } from '../engine/math';
 import type { Bounds, Platform } from '../engine/pet';
+import type { Display } from '../engine/world';
 import { pick } from '../assistant/i18n';
 
 /** 只在浏览器预览里会看到的提示 */
@@ -273,7 +274,7 @@ export async function pickIcsFile(): Promise<string | null> {
 export type HitRect = [x0: number, y0: number, x1: number, y1: number];
 
 /** 一块宠物能去的屏幕的工作区（覆盖层 CSS 像素） */
-export interface ScreenInfo extends Bounds {
+export interface ScreenInfo extends Display {
   primary: boolean;
 }
 

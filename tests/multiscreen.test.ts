@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TUNING, type Tuning } from '../src/engine/params';
 import { type Bounds, Pet } from '../src/engine/pet';
-import { buildWorld, clipToScreens, screenAt } from '../src/engine/world';
+import { buildWorld, clipToScreens, type Display, screenAt } from '../src/engine/world';
 
 const STEP = 1 / 120;
 
@@ -18,7 +18,13 @@ const STACKED = [box(0, -600, 1000, 0), box(200, 0, 1200, 600)];
 /** 上下摞着，但中间隔着上面那块的任务栏：过不去 */
 const GAP = [box(0, -640, 1000, -40), box(0, 0, 1000, 600)];
 
-function makePet(screens: Bounds[], over: Partial<Tuning> = {}, seed = 7) {
+/** 程序坞 52 高，左右两边空着（MacBook 的实际尺寸） */
+const DOCK: Display = {
+  ...box(0, 33, 1512, 930),
+  pits: [box(0, 930, 448, 982), box(1063, 930, 1512, 982)],
+};
+
+function makePet(screens: Display[], over: Partial<Tuning> = {}, seed = 7) {
   const rng = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
@@ -178,7 +184,7 @@ describe('跨屏幕', () => {
   });
 
   it('随便怎么扔，宠物中心都不会跑到屏幕外面去', () => {
-    const layouts = [LEDGE, TASKBAR, STACKED, [...LEDGE, box(2000, 300, 2600, 700)]];
+    const layouts: Display[][] = [LEDGE, TASKBAR, STACKED, [DOCK], [{ ...DOCK, pits: [DOCK.pits![1]] }], [...LEDGE, box(2000, 300, 2600, 700)]];
     let seed = 99;
     const r = () => {
       seed = (seed * 16807) % 2147483647;
@@ -202,7 +208,7 @@ describe('跨屏幕', () => {
           pet.consumeEvents();
           const { x, y } = pet.pos;
           expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
-          const inside = w.screens.some((q) => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1);
+          const inside = w.areas.some((q) => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1);
           if (!inside) throw new Error(`layout ${i} throw ${k}: (${x.toFixed(1)}, ${y.toFixed(1)}) mode=${pet.mode}`);
         }
       }
@@ -223,6 +229,81 @@ describe('跨屏幕', () => {
       visited.add(s!.left);
     }
     expect(visited.size).toBeGreaterThan(1);
+  });
+});
+
+describe('macOS 程序坞', () => {
+  it('程序坞是个台子：两头是凸角，两边的地面在屏幕最底下', () => {
+    const w = buildWorld([DOCK]);
+    const floors = w.segs.filter((s) => s.side === 'floor').sort((p, q) => p.a - q.a);
+    expect(floors.map((s) => [s.a, s.b, s.c])).toEqual([[0, 448, 982], [448, 1063, 930], [1063, 1512, 982]]);
+    expect(floors[1].lo?.convex).toBe(true);
+    expect(floors[1].hi?.convex).toBe(true);
+    // 左右两边的屏幕边框一直连到最底下，天花板还是一整条
+    expect(w.segs.filter((s) => s.side === 'ceiling')).toHaveLength(1);
+    expect(w.segs.find((s) => s.side === 'left' && s.c === 0)).toMatchObject({ a: 33, b: 982 });
+  });
+
+  for (const dir of [1, -1] as const) {
+    it(`从程序坞上往${dir > 0 ? '右' : '左'}走出去：掉到屏幕最底下，不悬空`, () => {
+      const pet = makePet([DOCK], { stepOffChance: 0 });
+      pet.placeOnFloor(755, 500);
+      expect(feet(pet)).toBeCloseTo(930);
+      walk(pet, dir);
+      const beyond = (p: Pet) => p.pos.x > 1063 || p.pos.x < 448;
+      run(pet, 10, (p) => p.grounded && beyond(p));
+      expect(beyond(pet)).toBe(true);
+      expect(feet(pet)).toBeCloseTo(982);
+      expect(pet.screen).toBe(pet.screens[0]);
+    });
+  }
+
+  it('从底下走回来：矮的程序坞直接迈上去，比宠物高的就爬上去', () => {
+    const tall: Display = { ...box(0, 33, 1512, 880), pits: DOCK.pits!.map((p) => ({ ...p, top: 880 })) };
+    for (const [screen, top] of [[DOCK, 930], [tall, 880]] as const) {
+      const pet = makePet([screen], { climbChance: 1, surfaceStayMin: 100, surfaceStayMax: 100 });
+      pet.placeOnFloor(200, 950);
+      expect(feet(pet)).toBeCloseTo(982);
+      walk(pet, 1);
+      expect(run(pet, 10, (p) => p.grounded && p.side === 'floor' && p.pos.x > 448)).toBe(true);
+      expect(feet(pet)).toBeCloseTo(top);
+    }
+  });
+
+  it('程序坞变宽、变窄、自动隐藏：宠物一直站在地上', () => {
+    const pet = makePet([DOCK]);
+    pet.placeOnFloor(390, 950);
+    const wider: Display = { ...DOCK, pits: [box(0, 930, 400, 982), box(1111, 930, 1512, 982)] };
+    pet.setScreens([wider]);
+    expect(feet(pet)).toBeCloseTo(982);
+    expect(pet.pos.x + pet.halfW).toBeLessThanOrEqual(400);
+    pet.setScreens([box(0, 33, 1512, 982)]);
+    expect(feet(pet)).toBeCloseTo(982);
+    // 又弹出来了，而且宽得两边站不下
+    pet.setScreens([box(0, 33, 1512, 930)]);
+    expect(feet(pet)).toBeCloseTo(930);
+  });
+
+  it('放着溜达很久：只会站在程序坞上或者最底下，不会卡住', () => {
+    // 空当只比宠物宽一点的、宠物比空当还宽的也试试
+    const narrow: Display = { ...DOCK, pits: [box(0, 930, 120, 982), box(1392, 930, 1512, 982)] };
+    for (const [screen, petScale] of [[DOCK, 6], [narrow, 6], [narrow, 10]] as const) {
+      const pet = makePet([screen], { petScale }, 5);
+      pet.placeOnFloor(screen === narrow ? 160 : 755, 500);
+      const spots = new Set<string>();
+      for (let n = 0; n < 400 / STEP; n++) {
+        pet.step(STEP, null);
+        pet.consumeEvents();
+        const { x } = pet.pos;
+        expect(screenAt(pet.world, x, pet.pos.y)).not.toBeNull();
+        if (!pet.grounded || pet.side !== 'floor' || pet.mode === 'roll') continue;
+        const pit = screen.pits!.find((p) => x > p.left && x < p.right);
+        expect(feet(pet)).toBeCloseTo(pit ? 982 : 930);
+        spots.add(pit ? (x < 755 ? 'left' : 'right') : 'dock');
+      }
+      expect(spots.has('dock')).toBe(true);
+      expect(spots.size).toBeGreaterThan(1);
+    }
   });
 });
 

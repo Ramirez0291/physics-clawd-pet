@@ -94,7 +94,17 @@ struct ScreenMsg {
     top: f64,
     right: f64,
     bottom: f64,
+    /// 程序坞两边、工作区下面的空地
+    pits: Vec<BoxMsg>,
     primary: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct BoxMsg {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
 }
 
 /// 覆盖层挪了：旧 CSS 坐标 × k + (dx, dy) = 新 CSS 坐标
@@ -134,6 +144,16 @@ impl Geometry {
                 top: self.y(s.work.top),
                 right: self.x(s.work.right),
                 bottom: self.y(s.work.bottom),
+                pits: s
+                    .pits()
+                    .iter()
+                    .map(|p| BoxMsg {
+                        left: self.x(p.left),
+                        top: self.y(p.top),
+                        right: self.x(p.right),
+                        bottom: self.y(p.bottom),
+                    })
+                    .collect(),
                 primary: s.primary,
             })
             .collect();
@@ -421,7 +441,7 @@ mod tests {
         let monitor = Rect { bottom: 1600, ..area };
         let dpr = 1.65;
         let geo = Geometry { area, scale: platform::window_scale(0, Some(dpr)) };
-        let screens = geo.screens(&[Screen { monitor, work: area, primary: true }], None, 0);
+        let screens = geo.screens(&[Screen { monitor, work: area, dock: None, primary: true }], None, 0);
         let screen = &screens.screens[0];
 
         assert!((screen.right - 1552.0).abs() < 1.0);

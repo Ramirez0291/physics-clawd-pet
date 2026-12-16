@@ -11,6 +11,7 @@ import {
 import { type Tuning, cellSize } from './params';
 import {
   type Bounds,
+  type Display,
   type Seg,
   type Side,
   type World,
@@ -454,7 +455,7 @@ export class Pet {
     public tuning: Tuning,
     public grid: [number, number],
     /** 一块屏幕，或者几块屏幕的工作区 */
-    screens: Bounds | Bounds[],
+    screens: Display | Display[],
     private rng: () => number = Math.random,
   ) {
     this.world = buildWorld(Array.isArray(screens) ? screens : [screens]);
@@ -485,12 +486,12 @@ export class Pet {
     return this.hold ? this.hold.vel : null;
   }
 
-  get screens(): readonly Bounds[] {
+  get screens(): readonly Display[] {
     return this.world.screens;
   }
 
   /** 宠物现在在哪块屏幕上（中心不在任何屏幕里时取最近的那块） */
-  get screen(): Bounds {
+  get screen(): Display {
     const { x, y } = this.pos;
     return screenAt(this.world, x, y) ?? nearestScreen(this.world, x, y);
   }
@@ -503,7 +504,7 @@ export class Pet {
   }
 
   /** 屏幕（工作区）变了：插拔显示器、改排列、某块屏幕被全屏程序占了 */
-  setScreens(list: Bounds[]) {
+  setScreens(list: Display[]) {
     if (list.length) this.setWorld(buildWorld(list));
   }
 
@@ -1778,7 +1779,11 @@ export class Pet {
       const drop = next.b - next.a;
       if (drop <= this.halfH * 2) {
         this.setMode('air');
-        this.vel = { x: this.dir * T.walkSpeed, y: 0 };
+        // 正好停在边沿上会被当成又落回台子上：挪出去一点点
+        this.pos.x = next.c + this.dir;
+        // 往外带点速度，落地时身子差不多离开台子的侧面（不然会从程序坞后面穿下去）
+        const fall = Math.sqrt((2 * drop) / T.gravity);
+        this.vel = { x: this.dir * Math.max(T.walkSpeed, Math.min(hw / fall, T.walkSpeed * 4)), y: 0 };
         return;
       }
       if (this.fleeing || this.seeking || this.rng() < T.stepOffChance) {
@@ -2276,7 +2281,8 @@ export class Pet {
     let t = Infinity;
     if (v.x > 1e-6) t = Math.min(t, (s.right - tip.x) / v.x);
     if (v.x < -1e-6) t = Math.min(t, (s.left - tip.x) / v.x);
-    if (v.y > 1e-6) t = Math.min(t, (s.bottom - tip.y) / v.y);
+    // 站在程序坞旁边的空地上时，脚比工作区的底边还低
+    if (v.y > 1e-6) t = Math.min(t, (Math.max(s.bottom, this.floorY) - tip.y) / v.y);
     if (v.y < -1e-6) t = Math.min(t, (s.top - tip.y) / v.y);
     return Math.max(0, Number.isFinite(t) ? t : 0);
   }

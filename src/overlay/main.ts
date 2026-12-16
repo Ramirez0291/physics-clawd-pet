@@ -12,7 +12,7 @@ import {
   type Platform,
 } from '../engine/pet';
 import { VelocitySampler } from '../engine/throw';
-import { buildWorld, clipToScreens, screenAt } from '../engine/world';
+import { buildWorld, clipToScreens, type Display, screenAt } from '../engine/world';
 import {
   type CarrierSample,
   createBus,
@@ -193,7 +193,7 @@ async function main() {
   // ---------- 桌面：屏幕、窗口平台、脚下窗口追踪、全屏免打扰 ----------
 
   /** 宠物活动的屏幕（模拟双屏时是切出来的假屏幕），第一块是主屏 */
-  let world: Bounds[] = screens;
+  let world: Display[] = screens;
   let rawPlatforms: Platform[] = [];
   let simLayer: SVGSVGElement | null = null;
   const home = () => world[0];
@@ -673,7 +673,7 @@ async function main() {
     const { x, y } = pet.pos;
     const finite = [x, y, pet.vel.x, pet.vel.y, pet.rot].every(Number.isFinite);
     const m = Math.max(pet.halfW, pet.halfH);
-    const onScreen = finite && pet.screens.some((s) => x >= s.left - m && x <= s.right + m && y >= s.top - m && y <= s.bottom + m);
+    const onScreen = finite && pet.world.areas.some((s) => x >= s.left - m && x <= s.right + m && y >= s.top - m && y <= s.bottom + m);
     if (!onScreen) {
       outSince ??= now;
       if (finite && now - outSince < 2000) return;

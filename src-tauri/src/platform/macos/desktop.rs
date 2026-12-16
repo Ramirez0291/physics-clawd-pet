@@ -6,6 +6,7 @@
 //! A single screen-sized overlay follows the pet, so separate Spaces do not clip a spanning window.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
@@ -46,6 +47,32 @@ pub(super) fn to_rect(b: CGRect, s: f64) -> Rect {
     }
 }
 
+/// 程序坞的外框（左上角原点的全局点坐标）。公开接口只有 visibleFrame，它把程序坞那一整条都算成不可用，
+/// 看不出程序坞有多宽；辅助功能接口能看，但要用户授权。CoreDockGetRect 是私有函数、不用授权，
+/// 所以运行时去找：以后的系统没有了就返回 None，宠物退回到整条边都能走的老样子。
+fn dock_rect() -> Option<Rect> {
+    static GET_RECT: OnceLock<Option<unsafe extern "C" fn(*mut CGRect)>> = OnceLock::new();
+    let get = (*GET_RECT.get_or_init(|| {
+        let f = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"CoreDockGetRect".as_ptr()) };
+        (!f.is_null()).then(|| unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(*mut CGRect)>(f) })
+    }))?;
+    let mut r = CGRect::default();
+    unsafe { get(&mut r) };
+    let r = to_rect(r, scale());
+    (r.width() > 0 && r.height() > 0).then_some(r)
+}
+
+/// 程序坞是不是在这块屏幕的底边、并且占着地方（自动隐藏时工作区一直到底，不算；在左右两侧也不算）
+fn dock_at_bottom(monitor: Rect, work: Rect, dock: Rect) -> bool {
+    let strip = monitor.bottom - work.bottom;
+    strip >= 8
+        && dock.left >= monitor.left
+        && dock.right <= monitor.right
+        && dock.bottom > work.bottom
+        && dock.bottom <= monitor.bottom
+        && dock.top >= monitor.bottom - strip * 2
+}
+
 pub fn cursor_pos() -> Option<(i32, i32)> {
     // 空事件的位置就是当前光标位置（左上角原点的全局点坐标）
     let event = CGEvent::new(None)?;
@@ -60,12 +87,14 @@ pub fn screens() -> Vec<Screen> {
         let list = NSScreen::screens(mtm);
         let Some(primary) = list.firstObject() else { return vec![] };
         let top = primary.frame().origin.y + primary.frame().size.height;
+        let dock = dock_rect();
         list.iter()
             .enumerate()
-            .map(|(i, screen)| Screen {
-                monitor: desktop_rect(screen.frame(), top),
-                work: desktop_rect(screen.visibleFrame(), top),
-                primary: i == 0,
+            .map(|(i, screen)| {
+                let monitor = desktop_rect(screen.frame(), top);
+                let work = desktop_rect(screen.visibleFrame(), top);
+                let dock = dock.filter(|d| dock_at_bottom(monitor, work, *d));
+                Screen { monitor, work, dock, primary: i == 0 }
             })
             .collect()
     })
@@ -229,11 +258,27 @@ mod tests {
     }
 
     #[test]
+    fn dock_only_counts_on_the_display_whose_bottom_it_occupies() {
+        let mac = Rect { left: 0, top: 0, right: 1512, bottom: 982 };
+        let work = Rect { top: 33, bottom: 930, ..mac };
+        let dock = Rect { left: 448, top: 930, right: 1063, bottom: 982 };
+        assert!(dock_at_bottom(mac, work, dock));
+        // 自动隐藏：工作区一直到底
+        assert!(!dock_at_bottom(mac, Rect { bottom: 982, ..work }, dock));
+        // 在左边
+        let left = Rect { left: 0, top: 200, right: 52, bottom: 800 };
+        assert!(!dock_at_bottom(mac, Rect { left: 52, bottom: 982, ..work }, left));
+        // 在另一块屏幕上
+        let side = Rect { left: 1512, top: 0, right: 3432, bottom: 1080 };
+        assert!(!dock_at_bottom(side, Rect { top: 25, ..side }, dock));
+    }
+
+    #[test]
     fn fullscreen_is_checked_independently_on_each_display() {
         let mac = Rect { left: 0, top: 0, right: 1728, bottom: 1117 };
         let lg = Rect { left: -868, top: -1440, right: 2572, bottom: 0 };
         let screens =
-            [Screen { monitor: mac, work: mac, primary: true }, Screen { monitor: lg, work: lg, primary: false }];
+            [Screen { monitor: mac, work: mac, dock: None, primary: true }, Screen { monitor: lg, work: lg, dock: None, primary: false }];
         let normal = Rect { left: 50, top: 100, right: 1000, bottom: 900 };
         assert_eq!(covered_monitors(&screens, &[normal, lg]), vec![lg]);
         assert_eq!(covered_monitors(&screens, &[mac, lg]), vec![mac, lg]);

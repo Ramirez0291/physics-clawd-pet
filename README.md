@@ -101,7 +101,7 @@ On Windows, check the **^** beside the clock if you can’t find the tray icon. 
 
 ### Playing with Clawd
 
-Clawd walks along the taskbar or the edge of the Dock on a Mac. Its eyes follow your cursor. Wiggle the cursor over its head to pet it, or pick it up by a leg and let it dangle. Keep the mouse moving as you let go to throw it. A hard hit against the wall or ceiling can leave it clinging there until it kicks off again.
+Clawd walks along the taskbar, or along the top of the Dock on a Mac, where it drops to the bottom of the screen when it walks off either end and climbs back up later. Its eyes follow your cursor. Wiggle the cursor over its head to pet it, or pick it up by a leg and let it dangle. Keep the mouse moving as you let go to throw it. A hard hit against the wall or ceiling can leave it clinging there until it kicks off again.
 
 Window title bars double as ledges. Wait until Clawd lands on one and move the window gently. It comes along for the ride. Stop too suddenly and the window stops before Clawd does. Switch to miss.claude to see her sit on the title bar, peek over the edge or crouch before jumping to the next window.
 

@@ -48,6 +48,7 @@ unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lpa
         out.push((m, Screen {
             monitor: mi.rcMonitor.into(),
             work: mi.rcWork.into(),
+            dock: None,
             primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
         }));
     }
