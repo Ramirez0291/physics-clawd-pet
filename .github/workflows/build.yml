@@ -31,7 +31,8 @@ jobs:
             args: ''
             rust-targets: ''
           - name: macOS
-            os: macos-latest
+            # Intel runner: macos-latest (arm64) jobs kept timing out waiting for a machine
+            os: macos-26-intel
             # One app for both Apple silicon and Intel Macs
             args: --target universal-apple-darwin
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
