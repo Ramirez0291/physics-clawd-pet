@@ -51,6 +51,9 @@ function walk(pet: Pet, dir: 1 | -1) {
 
 const feet = (p: Pet) => p.pos.y + p.halfH;
 
+/** 几百秒的长模拟：本机不到 1 秒，CI 的 Intel Mac 上要十几倍，默认 5 秒不够 */
+const LONG_SIM_TIMEOUT = 60_000;
+
 describe('拼世界', () => {
   it('一块屏幕：四条边，四个都是墙角', () => {
     const w = buildWorld([box(0, 0, 1600, 900)]);
@@ -213,7 +216,7 @@ describe('跨屏幕', () => {
         }
       }
     }
-  });
+  }, LONG_SIM_TIMEOUT);
 
   it('放着不管溜达很久，不会卡住也不会出界', () => {
     const screens = [...LEDGE, box(2000, 300, 2600, 700)];
@@ -304,7 +307,7 @@ describe('macOS 程序坞', () => {
       expect(spots.has('dock')).toBe(true);
       expect(spots.size).toBeGreaterThan(1);
     }
-  });
+  }, LONG_SIM_TIMEOUT);
 });
 
 describe('屏幕变化', () => {
