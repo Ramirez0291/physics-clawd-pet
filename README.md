@@ -73,8 +73,9 @@ Clawd 从高处掉下来，有时会撑开降落伞慢慢飘。也有掏错的�
 | **Codex** | 在 `$CODEX_HOME/hooks.json` 里加 hooks，默认是 `~/.codex/hooks.json` | 回 Codex 输入 `/hooks`，信任桌宠的 hooks。 |
 | **DeepSeek Harness** | 默认把插件放进 `~/.dsh/clawd-pet/`，并在 `~/.dsh/cordis.patch.yml` 里加一段配置 | 配置会自动加载。桌宠气泡和 DSH 面板，哪边先答就按哪边。 |
 | **Antigravity**（App、IDE、`agy`） | 在 `~/.gemini/config/hooks.json` 里加一组 hooks，旁边会多一个启动脚本 | 开启后新建对话。勾选气泡审批后，每条 shell 命令都会等气泡。 |
+| **pi** | 在 `$PI_CODING_AGENT_DIR`（默认 `~/.pi/agent`）里写入 `clawd-pet.json`，并在旁边的 `extensions/clawd-pet.ts` 安装扩展 | 开关后执行 `/reload` 或重启 pi。只支持状态联动，不支持桌宠气泡审批。 |
 
-联动默认关闭。第一次改已有配置时，桌宠会留一份 `*.clawd-backup`。关闭联动或在 Windows 卸载时，只清理桌宠加进去的条目。四种联动可以同时开，AI 工具得在桌宠所在的系统里运行，能连上本机的回环地址。云端会话、远程主机和 WSL 默认连不上。
+联动默认关闭。第一次改已有配置时，桌宠会留一份 `*.clawd-backup`。关闭联动或在 Windows 卸载时，只清理桌宠加进去的条目。五种联动可以同时开，AI 工具得在桌宠所在的系统里运行，能连上本机的回环地址。云端会话、远程主机和 WSL 默认连不上。
 
 ### 调教面板
 
@@ -145,8 +146,9 @@ Enable bubble approval to **allow** or **deny** requests from the pet. It will t
 | **Codex** | Hooks in `$CODEX_HOME/hooks.json`, defaulting to `~/.codex/hooks.json` | Run `/hooks` in Codex and trust the pet’s hooks. |
 | **DeepSeek Harness** | A plugin in `~/.dsh/clawd-pet/` and a block in `~/.dsh/cordis.patch.yml` by default | DSH loads the changes live. The first answer from the pet or DSH wins. |
 | **Antigravity** (app, IDE, `agy`) | Hooks in `~/.gemini/config/hooks.json` and a launcher beside it | Start a new conversation. With bubble approval enabled, every shell command waits for the bubble. |
+| **pi** | `clawd-pet.json` in `$PI_CODING_AGENT_DIR` (default `~/.pi/agent`) and an extension beside it at `extensions/clawd-pet.ts` | Run `/reload` or restart pi after toggling. Status reporting only; bubble approval is not supported. |
 
-All four links start off and can run together. The first edit to an existing settings file leaves a `*.clawd-backup`. Turning a link off or uninstalling on Windows removes the pet’s entries. The bridge listens on localhost, so the tools need to run in the same system as the pet. Cloud sessions, remote hosts and WSL cannot reach it by default.
+All five links start off and can run together. The first edit to an existing settings file leaves a `*.clawd-backup`. Turning a link off or uninstalling on Windows removes the pet’s entries. The bridge listens on localhost, so the tools need to run in the same system as the pet. Cloud sessions, remote hosts and WSL cannot reach it by default.
 
 ### Tuning panel
 
