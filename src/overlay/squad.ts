@@ -9,6 +9,7 @@ import { clamp, rand, type Vec2 } from '../engine/math';
 import type { Tuning } from '../engine/params';
 import type { ParticleSystem } from '../engine/particles';
 import { type AgentMood, type Bounds, Pet, type Platform } from '../engine/pet';
+import { CompanionSpace } from './companion-space';
 import type { World } from '../engine/world';
 import type { ExtraPet } from '../render/renderer';
 import { findSkin } from '../skin/registry';
@@ -88,6 +89,7 @@ export class FactionSquad {
     private mainSkin: () => Skin,
     private particles: ParticleSystem,
     private look: () => { dpr: number; particles: boolean },
+    private space = new CompanionSpace(main),
   ) {}
 
   get active(): boolean {
@@ -258,13 +260,13 @@ export class FactionSquad {
     const skin = findSkin(championSkinId(provider, cat));
     const dpr = this.look().dpr;
     const pet = new Pet(this.main.tuning, skin.grid, [...this.main.screens]);
-    pet.setWorld(this.main.world);
+    pet.setWorld(this.space.world);
     pet.setPixelRatio(dpr);
     pet.setGrid(skin.grid, { pixelArt: skin.pixelArt, actions: skin.actions, windowPlay: skin.windowPlay });
-    pet.setPlatforms(this.main.platforms);
+    pet.setPlatforms(this.space.platforms);
     pet.setInputZone(this.main.inputZone);
 
-    const b = this.main.screen;
+    const b = this.space.screen;
     const others = this.list.map((m) => m.pet.pos.x).concat(this.main.pos.x);
     let x = this.main.pos.x;
     let best = -1;
@@ -370,13 +372,13 @@ export class FactionSquad {
         m.pet.setPixelRatio(dpr);
       }
     }
-    if (s.world !== main.world) {
-      s.world = main.world;
-      for (const m of this.list) m.pet.setWorld(main.world);
+    if (s.world !== this.space.world) {
+      s.world = this.space.world;
+      for (const m of this.list) this.space.moveToWorld(m.pet);
     }
-    if (s.platforms !== main.platforms) {
-      s.platforms = main.platforms;
-      for (const m of this.list) m.pet.setPlatforms(main.platforms);
+    if (s.platforms !== this.space.platforms) {
+      s.platforms = this.space.platforms;
+      for (const m of this.list) m.pet.setPlatforms(this.space.platforms);
     }
     if (s.zone !== main.inputZone) {
       s.zone = main.inputZone;

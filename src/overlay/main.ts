@@ -31,6 +31,7 @@ import { SKINS, findSkin } from '../skin/registry';
 import { Bubbles } from './bubbles';
 import { ClaudeLink } from './claude';
 import { Companion } from './companion';
+import { CompanionSpace, MIN_PLATFORM } from './companion-space';
 import { Minis } from './minis';
 import { FactionSquad, type SquadRosterItem } from './squad';
 
@@ -79,9 +80,6 @@ export interface Telemetry {
   minis: number;
 }
 
-/** 窗口顶边至少这么长（CSS 像素）才算能站，和原生侧一致 */
-const MIN_PLATFORM = 40;
-
 /**
  * 调试"模拟双屏"：把一块屏幕切成一高一矮两块假屏幕（右边那块上下都缩进去一截），
  * 拼出台阶、边沿和屏幕之间的空当，不用第二块显示器也能试跨屏。
@@ -121,6 +119,7 @@ async function main() {
     { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, primary: true },
   ];
   const pet = new Pet(tuning, skin.grid, screens);
+  const space = new CompanionSpace(pet);
   const particles = new ParticleSystem();
   const renderer = new Renderer(canvas, skin);
   /** Claude Code 的子代理：迷你 Clawd */
@@ -128,13 +127,14 @@ async function main() {
     pixelArt: skin.pixelArt,
     dpr: window.devicePixelRatio || 1,
     particles: !!tuning.particles,
-  }));
+  }), space);
   /** 多阵营同屏驻场伙伴（支持像素四神兽与拟人组自动/手动集结互殴） */
   const squad = new FactionSquad(
     pet,
     () => skin,
     particles,
     () => ({ dpr: window.devicePixelRatio || 1, particles: !!tuning.particles }),
+    space,
   );
   /** 当前皮肤解码好了的播片（解码是异步的，没解好的点了也不播） */
   let clips = new Map<string, Clip>();
@@ -247,6 +247,7 @@ async function main() {
     const displayRemains = previousDisplayCenter && screenAt(w, previousDisplayCenter.x, previousDisplayCenter.y);
     const lost = !displayRemains && !screenAt(w, pet.pos.x, pet.pos.y) && pet.mode !== 'held';
     pet.setWorld(w);
+    space.setViewport(sim ? undefined : screens.find((s) => s.viewport));
     pet.setPlatforms(clipToScreens(rawPlatforms, world, MIN_PLATFORM));
     if (lost) dropHome();
     drawSimScreens(sim ? world : null);

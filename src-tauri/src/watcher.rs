@@ -96,6 +96,7 @@ struct ScreenMsg {
     bottom: f64,
     /// 程序坞两边、工作区下面的空地
     pits: Vec<BoxMsg>,
+    viewport: bool,
     primary: bool,
 }
 
@@ -154,6 +155,7 @@ impl Geometry {
                         bottom: self.y(p.bottom),
                     })
                     .collect(),
+                viewport: cfg!(target_os = "macos") && s.area() == self.area,
                 primary: s.primary,
             })
             .collect();
@@ -431,10 +433,25 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_macos_marks_the_screen_covered_by_its_single_viewport() {
+        let a = Rect { left: 0, top: 0, right: 800, bottom: 600 };
+        let b = Rect { left: 800, right: 1600, ..a };
+        let geo = Geometry { area: b, scale: 1.0 };
+        let list = [
+            Screen { monitor: a, work: a, dock: None, primary: true },
+            Screen { monitor: b, work: b, dock: None, primary: false },
+        ];
+        let msg = geo.screens(&list, None, 1);
+        assert!(!msg.screens[0].viewport);
+        assert_eq!(msg.screens[1].viewport, cfg!(target_os = "macos"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn text_scaling_keeps_the_work_area_and_cursor_in_webview_css_pixels() {
         let area = Rect { left: 0, top: 0, right: 2560, bottom: 1528 };
