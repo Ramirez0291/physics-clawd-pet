@@ -17,6 +17,7 @@ export type Expression = 'smile' | 'happy' | 'surprised' | 'wince' | 'cry' | 'sm
 export const EXPRESSIONS: readonly Expression[] = ['smile', 'happy', 'surprised', 'wince', 'cry', 'smug', 'focus', 'eat', 'yawn', 'sleep'];
 
 export type Polygon = [number, number][];
+export type SdfShape = 'cloud' | 'star';
 export type SkinCategory = 'creature' | 'humanoid';
 export const MOTIONS = [
   'walk', 'walkRight', 'cling', 'clingRight', 'blink', 'glanceLeft', 'glanceRight', 'wince', 'celebrate',
@@ -123,7 +124,7 @@ export interface SkinDef {
   facing?: -1 | 1;
   /** 走路时用一蹦一跳的弹跳步态代替双腿迈步（适合没有脚的鲸鱼/史莱姆等生物） */
   hopWalk?: boolean;
-  /** 全程悬浮滑空，思考与开心时优雅自转（适合无眼四角星等星灵图腾） */
+  /** 全程悬浮滑空，思考与开心时优雅自转（适合四角星等星灵图腾） */
   floatWalk?: boolean;
   /** 移动时沿接触面像精密齿轮/风火轮一样无滑动滚动前进（适合六花结等几何旋转体） */
   rollWalk?: boolean;
@@ -131,7 +132,9 @@ export interface SkinDef {
   /** [宽, 高]，单位格子。物理碰撞盒就是这个大小。 */
   grid: [number, number];
   /** pixel：低分辨率网格里旋转再最近邻放大（默认）；sprite：直接绘制原画透明裁片和动作图集 */
-  render?: 'pixel' | 'sprite';
+  render?: 'pixel' | 'sprite' | 'sdf';
+  /** sdf 画风只有一个身体，表情和轮廓由渲染器连续生成。 */
+  sdf?: SdfShape;
   /** 精细原画缩小时使用线性采样。 */
   smoothSampling?: boolean;
   palette: Record<string, string>;
@@ -266,7 +269,11 @@ export function loadSkin(def: SkinDef): Skin {
   if (!(gw > 0 && gh > 0)) throw new Error('grid 必须是正数');
   if (!def.parts.length) throw new Error('皮肤没有任何部件');
   const render = def.render ?? 'pixel';
-  if (render !== 'pixel' && render !== 'sprite') throw new Error(`未知画风: ${render}`);
+  if (render !== 'pixel' && render !== 'sprite' && render !== 'sdf') throw new Error(`未知画风: ${render}`);
+  if (render === 'sdf') {
+    if (def.sdf !== 'cloud' && def.sdf !== 'star') throw new Error('未知 SDF 形状');
+    if (def.parts.length !== 1 || def.parts[0].role !== 'body') throw new Error('SDF 皮肤只需一个身体部件');
+  } else if (def.sdf !== undefined) throw new Error('SDF 形状需要 sdf 画风');
   const actions = def.actions ?? [...DEFAULT_ACTIVITIES];
   for (const a of actions) if (!ACTIVITIES.includes(a)) throw new Error(`未知小动作: ${a}`);
   if (def.laptop !== undefined && def.laptop !== 'side' && def.laptop !== 'lap') throw new Error(`未知电脑用法: ${def.laptop}`);

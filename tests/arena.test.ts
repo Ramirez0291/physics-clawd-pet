@@ -10,20 +10,20 @@ import { findSkin, SKINS } from '../src/skin/registry';
 
 const SCREEN = { left: 0, top: 0, right: 1200, bottom: 800 };
 
-describe('Pixel Four-Gods & Gag Activities', () => {
+describe('Creature skins & Gag Activities', () => {
   it('registers Starlet, Knotty, and Mini-Whale as creature skins with signature gag actions', () => {
     const starlet = findSkin('gemini-star');
     const knotty = findSkin('knotty');
     const whale = findSkin('mini-whale');
 
     expect(SKINS.map((s) => s.id)).toEqual(expect.arrayContaining(['clawd', 'gemini-star', 'knotty', 'mini-whale']));
-    expect(starlet.pixelArt).toBe(true);
+    expect(starlet.pixelArt).toBe(false);
     expect(starlet.floatWalk).toBe(true);
-    expect(starlet.eyeBox).toBeNull();
+    expect(starlet.sdf).toBe('star');
     expect(starlet.actions).toEqual(expect.arrayContaining(['banana', 'alchemy', 'scroll', 'mcp']));
-    expect(knotty.pixelArt).toBe(true);
-    expect(knotty.rollWalk).toBe(true);
-    expect(knotty.eyeBox).toBeNull();
+    expect(knotty.pixelArt).toBe(false);
+    expect(knotty.hopWalk).toBe(true);
+    expect(knotty.sdf).toBe('cloud');
     expect(knotty.actions).toEqual(expect.arrayContaining(['ponder']));
     expect(whale.actions).toEqual(expect.arrayContaining(['dive', 'spout']));
     expect(whale.hopWalk).toBe(true);
@@ -40,7 +40,7 @@ describe('Pixel Four-Gods & Gag Activities', () => {
     const starlet = findSkin('gemini-star');
     const pet = new Pet(DEFAULT_TUNING, starlet.grid, SCREEN, () => 0.5);
     const particles = new ParticleSystem(() => 0.5);
-    pet.setGrid(starlet.grid, { pixelArt: true, actions: starlet.actions });
+    pet.setGrid(starlet.grid, { pixelArt: starlet.pixelArt, actions: starlet.actions });
     pet.placeOnFloor(500);
 
     // 1. Google 全家桶撒一地：圆形四色 Google 'G' 徽标 + 6 个弹跳应用像素真图标 + 地面粒子
@@ -80,7 +80,7 @@ describe('Pixel Four-Gods & Gag Activities', () => {
 
     // 4. Knotty 84s 憋大招：结束时叮的一声弹出对勾
     const knotty = findSkin('knotty');
-    pet.setGrid(knotty.grid, { pixelArt: true, actions: knotty.actions });
+    pet.setGrid(knotty.grid, { pixelArt: knotty.pixelArt, actions: knotty.actions });
     pet.placeOnFloor(500);
     expect(pet.perform('ponder')).toBe(true);
     let dinged = false;

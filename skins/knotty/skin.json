@@ -1,20 +1,18 @@
 {
   "id": "knotty",
-  "name": "OpenAI · 六花结",
-  "description": "原图级像素复刻 OpenAI 六瓣交织回旋结：纯正黑带白芯几何图腾，移动时如精密齿轮般沿窗台与地面滚动前进，思考时匀速回旋，憋大招时泛起呼吸光晕（同人皮肤，非官方）",
+  "name": "Codex · 终端云",
+  "description": "白底深灰描边的贴纸小云，>_ 会干脆展开成高对比小脸，眨眨眼、斜眼想事情。",
   "category": "creature",
-  "rollWalk": true,
-  "grid": [14, 14],
-  "render": "pixel",
+  "hopWalk": true,
+  "grid": [
+    14,
+    14
+  ],
+  "render": "sdf",
+  "sdf": "cloud",
   "laptop": "side",
   "palette": {
-    "body": "#161920",
-    "black": "#161920",
-    "white": "#ffffff"
-  },
-  "legend": {
-    "K": "black",
-    "W": "white"
+    "body": "#424754"
   },
   "actions": [
     "laptop",
@@ -24,57 +22,20 @@
     "guard",
     "stocks",
     "coin",
-    "think"
+    "think",
+    "sleep"
   ],
   "parts": [
     {
       "id": "body",
       "role": "body",
-      "rect": [0, 0, 14, 14],
-      "pixels": [
-        "...............KKKKKKK....................",
-        ".............KKKKKKKKKKK..................",
-        "............KKKKKKKKKKKKKK................",
-        "...........KKKKKWWWWWWKKKKKKKKK...........",
-        "..........KKKKWWWWWWWWWWKKKKKKKKKK........",
-        ".........KKKKWWWWWWWWWKKKKKKKKKKKKKK......",
-        ".........KKKWWWWWWWWKKKKKKKWWWWKKKKKK.....",
-        "........KKKKWWWWWWWKKKKKKWWWWWWWWWKKKK....",
-        ".....KKKKKKWWWWWWKKKKKKWWWWWWWWWWWWKKK....",
-        "....KKKKKKKWWWWKKKKKKWWWWWWWWWWWWWWWKKK...",
-        "...KKKKKKKKWWWKKKKKWWWWWWWKKKWWWWWWWKKK...",
-        "..KKKKWWKKKWWWKKKKWWWWWWWKKKKKWWWWWWWKKK..",
-        ".KKKKWWWKKKWWWKKKWWWWWWKKKKKKKKKWWWWWKKK..",
-        ".KKKWWWWKKKWWWKKKWWWWKKKKWWWKKKKKKWWWKKK..",
-        ".KKKWWWWKKKWWWKKKWWKKKKKWWWWWWKKKKKKWKKK..",
-        "KKKWWWWWKKKWWWKKKWKKKKKKKWWWWWWWKKKKKKKK..",
-        "KKKWWWWWKKKWWWKKKKKKWWKKKKWWWWWWWKKKKKKK..",
-        "KKKWWWWWKKKWWWKKKKWWWWWWKKKKWWWWWWWKKKKK..",
-        "KKKWWWWWKKKWWWKKKWWWWWWWWKKKKKWWWWWWWKKK..",
-        "KKKWWWWWKKKWWWKKKWWWWWWWWWKKKKKKWWWWWKKKK.",
-        "KKKWWWWWKKKWWWKKKWWWWWWWWWKKWKKKKWWWWWKKK.",
-        ".KKKWWWWWKKKKWKKKWWWWWWWWWKKWWWKKKWWWWWKKK",
-        ".KKKKWWWWWKKKKKKKWWWWWWWWWKKWWWKKKWWWWWKKK",
-        "..KKKWWWWWWWKKKKKWWWWWWWWWKKWWWKKKWWWWWKKK",
-        "..KKKKKWWWWWWWKKKKWWWWWWKKKKWWWKKKWWWWWKKK",
-        "...KKKKKKWWWWWWWKKKKWWKKKKKKWWWKKKWWWWWKKK",
-        "..KKKKKKKKWWWWWWWKKKKKKKKWKKWWWKKKWWWWWKKK",
-        "..KKKWKKKKKKWWWWWWWKKKKWWWKKWWWKKKWWWWKKKK",
-        "..KKKWWWKKKKKKWWWKKKKWWWWWKKWWWKKKWWWWKKK.",
-        "..KKKWWWWWKKKKKKKKKWWWWWWWKKWWWKKKWWWKKKK.",
-        "...KKKWWWWWWKKKKKKWWWWWWWKKKWWWKKKWWKKKK..",
-        "...KKKWWWWWWWKKKWWWWWWWKKKKKWWWKKKKKKKK...",
-        "...KKKKWWWWWWWWWWWWWWKKKKKKWWWWKKKKKKK....",
-        "....KKKWWWWWWWWWWWWWKKKKKWWWWWWKKKKKK.....",
-        "....KKKKKWWWWWWWWWKKKKKKWWWWWWWKKKK.......",
-        ".....KKKKKWWWWWWKKKKKKWWWWWWWWKKK.........",
-        "......KKKKKKKKKKKKKKWWWWWWWWWKKKK.........",
-        "........KKKKKKKKKKKWWWWWWWWWKKKK..........",
-        "..........KKKKKKKKKKWWWWWWWKKKK...........",
-        "................KKKKKKKKKKKKKK............",
-        ".................KKKKKKKKKKKK.............",
-        "....................KKKKKKK..............."
-      ]
+      "rect": [
+        0,
+        0,
+        14,
+        14
+      ],
+      "color": "body"
     }
   ]
 }

@@ -289,7 +289,11 @@ async function main() {
   host.onInput((zone) => pet.setInputZone(zone));
   // 键鼠多久没动了：决定它睡不睡觉
   window.setInterval(() => {
-    if (skin.actions.includes('sleep')) void idleMs().then((ms) => pet.setUserIdle(ms));
+    if (!skin.actions.includes('sleep') && !squad.active) return;
+    void idleMs().then((ms) => {
+      pet.setUserIdle(ms);
+      for (const peer of squad.peers) peer.setUserIdle(ms);
+    });
   }, 2000);
 
   const carrierSampler = new VelocitySampler(300);
