@@ -275,6 +275,8 @@ export type HitRect = [x0: number, y0: number, x1: number, y1: number];
 
 /** 一块宠物能去的屏幕的工作区（覆盖层 CSS 像素） */
 export interface ScreenInfo extends Display {
+  /** macOS 单屏覆盖窗口当前所在的显示器。 */
+  viewport?: boolean;
   primary: boolean;
 }
 

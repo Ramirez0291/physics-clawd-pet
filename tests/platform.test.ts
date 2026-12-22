@@ -213,3 +213,22 @@ describe('自己跳上窗口', () => {
     expect(pet.support?.id).toBe(2);
   });
 });
+
+it('主宠和两只搭档共享同一快照时，窗口的每次位移只应用一次', () => {
+  const shared = [platform()];
+  const pets = [makePet(), makePet(), makePet()];
+  for (const pet of pets) {
+    standOn(pet, shared[0]);
+    pet.setPlatforms(shared);
+  }
+  for (const [left, top] of [[420, 510], [410, 490]]) {
+    for (const pet of pets) pet.updateCarrier(1, left, top, 0, 0);
+    for (const pet of pets) {
+      expect(pet.platforms[0]).toEqual(platform({ x0: left, x1: left + 600, y: top }));
+      expect(pet.support).toEqual(pet.platforms[0]);
+      expect(pet.pos.x).toBeCloseTo(left + 300);
+      expect(pet.pos.y).toBeCloseTo(top - pet.halfH);
+    }
+  }
+  expect(shared).toEqual([platform()]);
+});

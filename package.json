@@ -1,6 +1,6 @@
 {
   "name": "physics-clawd-pet",
-  "version": "2.7.3",
+  "version": "2.8.0",
   "description": "A desktop pet with exaggerated cartoon physics",
   "license": "MIT",
   "private": true,
@@ -14,8 +14,8 @@
     "icon": "node scripts/make-icon.mjs && tauri icon app-icon.png",
     "skin:miss-claude": "node scripts/skins/miss-claude.mjs",
     "skin:gemini": "node scripts/skins/gemini.mjs",
-    "skin:gemini-star": "node scripts/skins/gemini-star.mjs",
-    "skin:knotty": "node scripts/skins/knotty.mjs",
+    "skin:gemini-star": "node scripts/skins/sdf.mjs gemini-star",
+    "skin:knotty": "node scripts/skins/sdf.mjs knotty",
     "skin:mini-whale": "node scripts/skins/mini-whale.mjs"
   },
   "dependencies": {

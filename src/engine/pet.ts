@@ -674,12 +674,10 @@ export class Pet {
     c.vx = vx;
     c.vy = vy;
     if (!dx && !dy) return;
-    for (const p of this.platforms) {
-      if (p.id !== id) continue;
-      p.x0 += dx;
-      p.x1 += dx;
-      p.y += dy;
-    }
+    // 主宠、搭档可能共用同一份平台快照。只替换移动的段，避免每只宠物重复平移它。
+    this.platforms = this.platforms.map((p) =>
+      p.id === id ? { ...p, x0: p.x0 + dx, x1: p.x1 + dx, y: p.y + dy } : p,
+    );
     const s = this.support;
     if (s && s.id === id) {
       s.x0 += dx;

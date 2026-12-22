@@ -36,6 +36,19 @@ pub struct DeskState {
     pub overlay: Option<OverlayGeo>,
 }
 
+impl DeskState {
+    // A new WebView cannot release pointer capture or a carrier owned by its predecessor.
+    fn take_resync(&mut self) -> bool {
+        if !std::mem::take(&mut self.resync) {
+            return false;
+        }
+        self.dragging = false;
+        self.hits.clear();
+        self.carrier = None;
+        true
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct OverlayGeo {
     /// Overlay bounds in desktop units (Windows pixels; macOS points).
@@ -96,6 +109,7 @@ struct ScreenMsg {
     bottom: f64,
     /// 程序坞两边、工作区下面的空地
     pits: Vec<BoxMsg>,
+    viewport: bool,
     primary: bool,
 }
 
@@ -154,6 +168,7 @@ impl Geometry {
                         bottom: self.y(p.bottom),
                     })
                     .collect(),
+                viewport: cfg!(target_os = "macos") && s.area() == self.area,
                 primary: s.primary,
             })
             .collect();
@@ -203,7 +218,8 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     loop {
         let (mut hits, dragging, carrier, manual_hidden, webview_dpr, resync) = {
             let mut s = shared.lock().unwrap();
-            (s.hits.clone(), s.dragging, s.carrier, s.manual_hidden, s.webview_dpr, std::mem::take(&mut s.resync))
+            let resync = s.take_resync();
+            (s.hits.clone(), s.dragging, s.carrier, s.manual_hidden, s.webview_dpr, resync)
         };
         let Some(win) = app.get_webview_window(OVERLAY) else {
             thread::sleep(Duration::from_millis(100));
@@ -313,8 +329,9 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
 
         if resync {
             // 前端重新加载过：不能信任之前的穿透状态，强制重设
-            ignoring = !(hover || dragging);
-            let _ = win.set_ignore_cursor_events(ignoring);
+            hover = false;
+            last_cursor = (i32::MIN, i32::MIN);
+            ignoring = win.set_ignore_cursor_events(true).is_ok();
             let _ = app.emit_to(OVERLAY, "desk-screens", geo.screens(&active, None, revision));
             let _ = app.emit_to(OVERLAY, "desk-dnd", DndMsg { hidden, reason: "sync" });
             let _ = app.emit_to(OVERLAY, "desk-hover", hover);
@@ -431,10 +448,43 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn reload_releases_drag_and_forgets_old_webview_targets() {
+        let mut state = DeskState {
+            dragging: true,
+            hits: vec![[1., 2., 3., 4.]],
+            carrier: Some(42),
+            manual_hidden: true,
+            ..DeskState::default()
+        };
+        assert!(!state.take_resync());
+        assert!(state.dragging);
+        state.resync = true;
+        assert!(state.take_resync());
+        assert!(!state.dragging && state.hits.is_empty() && state.carrier.is_none());
+        assert!(state.manual_hidden);
+        assert!(!state.take_resync());
+    }
+
+    #[test]
+    fn only_macos_marks_the_screen_covered_by_its_single_viewport() {
+        let a = Rect { left: 0, top: 0, right: 800, bottom: 600 };
+        let b = Rect { left: 800, right: 1600, ..a };
+        let geo = Geometry { area: b, scale: 1.0 };
+        let list = [
+            Screen { monitor: a, work: a, dock: None, primary: true },
+            Screen { monitor: b, work: b, dock: None, primary: false },
+        ];
+        let msg = geo.screens(&list, None, 1);
+        assert!(!msg.screens[0].viewport);
+        assert_eq!(msg.screens[1].viewport, cfg!(target_os = "macos"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn text_scaling_keeps_the_work_area_and_cursor_in_webview_css_pixels() {
         let area = Rect { left: 0, top: 0, right: 2560, bottom: 1528 };

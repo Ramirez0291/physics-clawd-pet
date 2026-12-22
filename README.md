@@ -21,8 +21,8 @@ Clawd is a desktop pet you can pick up and throw. A gentle toss and it lands on 
   <tr>
     <td align="center" width="25%"><img src="skins/clawd-dsh/gif/clawd-dsh-think.gif" alt="Clawd? wagging its tail while thinking" width="170"><br><a href="skins/clawd-dsh/README.md">Clawd?</a></td>
     <td align="center" width="25%"><img src="skins/mini-whale/gif/mini-whale-dive.gif" alt="The DeepSeek whale diving into the floor" width="170"><br><a href="skins/mini-whale/README.md">DeepSeek · 求索鲸</a></td>
-    <td align="center" width="25%"><img src="skins/gemini-star/gif/gemini-star-mcp.gif" alt="The Gemini star scattering app icons" width="170"><br><a href="skins/gemini-star/README.md">Gemini · 四角星</a></td>
-    <td align="center" width="25%"><img src="skins/knotty/gif/knotty-ponder.gif" alt="The OpenAI knot spinning under a progress bar" width="170"><br><a href="skins/knotty/README.md">OpenAI · 六花结</a></td>
+    <td align="center" width="25%"><img src="skins/gemini-star/gif/morph.gif" alt="The Gemini star morphing into Antigravity" width="170"><br><a href="skins/gemini-star/README.md">Gemini · 四角星</a></td>
+    <td align="center" width="25%"><img src="skins/knotty/gif/terminal.gif" alt="The Codex cloud making a terminal face" width="170"><br><a href="skins/knotty/README.md">Codex · 终端云</a></td>
   </tr>
   <tr>
     <td align="center" width="25%"><img src="skins/miss-claude/gif/miss-claude-pet.gif" alt="miss.claude being petted" width="170"><br><a href="skins/miss-claude/README.md">miss.claude</a></td>

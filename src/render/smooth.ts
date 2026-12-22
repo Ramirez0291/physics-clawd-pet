@@ -3,6 +3,7 @@
 import type { Affine } from '../engine/math';
 import type { Pose } from '../engine/pose';
 import type { Skin, SkinPart } from '../skin/types';
+import { drawIcon, type IconFrame } from './icon';
 import { imagePiece } from './sprites';
 
 /** 摆好姿势后的一个部件或道具：中心、半宽高（网格坐标，原点在网格左上角）、旋转（弧度） */
@@ -22,7 +23,7 @@ export interface Item {
 
 /** 部件在前，道具在后（画在最上面）。跟像素渲染器同一套姿势计算。 */
 export function layoutItems(skin: Skin, pose: Pose): Item[] {
-  const ta = skin.torsoAnchor;
+  const ta = skin.floatWalk ? { x: skin.grid[0] / 2, y: skin.grid[1] / 2 } : skin.torsoAnchor;
   const t = pose.torso;
   const out: Item[] = [];
   const add = (
@@ -64,7 +65,7 @@ export function layoutItems(skin: Skin, pose: Pose): Item[] {
     const eye = part.role === 'eye';
     const closed = !!part.closedImage && (eye ? pp.sy < 0.6 : !!pose.blink);
     add(x, y, w, h, closed && eye ? { ...pp, dx: 0, dy: 0, sy: 1 } : pp,
-      part.role !== 'leg' && !part.anchored, pp.rot, part, part.rgba);
+      part.role !== 'leg' && !part.anchored, skin.sdf === 'cloud' ? t.rot : pp.rot, part, part.rgba);
     if (closed) out[out.length - 1].closed = true;
   });
   const none = { dx: 0, dy: 0, sx: 1, sy: 1 };
@@ -89,6 +90,7 @@ export function drawItems(
   m: Affine,
   ox: number,
   oy: number,
+  icon?: IconFrame,
 ) {
   const [gw, gh] = skin.grid;
   g.imageSmoothingEnabled = true;
@@ -117,6 +119,11 @@ export function drawItems(
       // 其他道具（电脑、金币）本来就是像素画，照原样画成小方块
       g.fillStyle = unpack(it.rgba);
       g.fillRect(-it.hw, -it.hh, it.hw * 2, it.hh * 2);
+      continue;
+    }
+    if (skin.sdf && icon) {
+      g.scale(it.hw, it.hh);
+      drawIcon(g, skin.sdf, icon);
       continue;
     }
     if (part.image) {

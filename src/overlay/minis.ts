@@ -5,6 +5,7 @@ import { clamp, rand } from '../engine/math';
 import { mergeTuning, type Tuning } from '../engine/params';
 import type { ParticleSystem } from '../engine/particles';
 import { type Activity, type Bounds, Pet, type Platform } from '../engine/pet';
+import { CompanionSpace } from './companion-space';
 import type { World } from '../engine/world';
 import type { Vec2 } from '../engine/math';
 
@@ -37,6 +38,7 @@ export class Minis {
     private main: Pet,
     private particles: ParticleSystem,
     private look: () => { pixelArt: boolean; dpr: number; particles: boolean },
+    private space = new CompanionSpace(main),
   ) {}
 
   get pets(): Pet[] {
@@ -54,15 +56,15 @@ export class Minis {
     const main = this.main;
     const { pixelArt, dpr } = this.look();
     const pet = new Pet(this.tuning(), main.grid, [...main.screens]);
-    pet.setWorld(main.world);
+    pet.setWorld(this.space.world);
     pet.setPixelRatio(dpr);
     const actions: Activity[] = ['laptop'];
     pet.setGrid(main.grid, { pixelArt, actions });
-    pet.setPlatforms(main.platforms);
+    pet.setPlatforms(this.space.platforms);
     pet.setInputZone(main.inputZone);
     pet.setAgentMood('working');
     // 主宠物所在的那块屏幕
-    const b = main.screen;
+    const b = this.space.screen;
     // 在主宠物附近挑几个落点，选离已有的小家伙最远的，别叠在一起
     const others = this.list.map((m) => m.pet.pos.x).concat(main.pos.x);
     let x = main.pos.x;
@@ -136,13 +138,13 @@ export class Minis {
         m.pet.setPixelRatio(dpr);
       }
     }
-    if (s.world !== main.world) {
-      s.world = main.world;
-      for (const m of this.list) m.pet.setWorld(main.world);
+    if (s.world !== this.space.world) {
+      s.world = this.space.world;
+      for (const m of this.list) this.space.moveToWorld(m.pet);
     }
-    if (s.platforms !== main.platforms) {
-      s.platforms = main.platforms;
-      for (const m of this.list) m.pet.setPlatforms(main.platforms);
+    if (s.platforms !== this.space.platforms) {
+      s.platforms = this.space.platforms;
+      for (const m of this.list) m.pet.setPlatforms(this.space.platforms);
     }
     if (s.zone !== main.inputZone) {
       s.zone = main.inputZone;

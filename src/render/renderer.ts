@@ -5,6 +5,7 @@ import { MAGIC_FIRE, MAGIC_FIRE_END, MAGIC_GROW, NORMAL, type Pet, wandGeom, wan
 import { bodyTransform, computePose, type Pose } from '../engine/pose';
 import type { Skin } from '../skin/types';
 import { type Clip, clipFrame } from './clips';
+import { hashIcon, IconAnimator, starPop } from './icon';
 import { drawItems, layoutItems } from './smooth';
 import { spriteRevision } from './sprites';
 import { motionForSide, motionFrames, motionFrameIndex, motionMirrored } from './motions';
@@ -85,6 +86,7 @@ export class Renderer {
   private dpr = 1;
   private dirty: Rect[] = [];
   private frame: SpriteFrame | null = null;
+  private icons = new WeakMap<Pet, IconAnimator>();
   private extraFrames = new Map<Pet, SpriteFrame>();
   private ghosts: Ghost[] = [];
   private ghostPool: HTMLCanvasElement[] = [];
@@ -113,6 +115,7 @@ export class Renderer {
   setSkin(skin: Skin) {
     this.skin = skin;
     this.lastSig = '';
+    this.icons = new WeakMap();
     this.extras.clear();
     this.extraFrames.clear();
     this.clips.clear();
@@ -435,20 +438,32 @@ export class Renderer {
     const items = layoutItems(skin, pose);
     const [gw, gh] = skin.grid;
 
-    // 包围盒（设备像素）：每个部件的四个角（考虑部件自身的旋转）变换到屏幕上
+    let icon;
+    if (skin.sdf) {
+      let animator = this.icons.get(pet);
+      if (!animator) this.icons.set(pet, (animator = new IconAnimator()));
+      icon = animator.sample(pet, pose, skin.sdf);
+    }
+
+    // 包围盒（设备像素）：每个部件的四个角（含四角星自转与变形膨胀）变换到屏幕上
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     let hash = 2166136261;
     for (const it of items) {
-      const c = Math.cos(it.rot);
-      const s = Math.sin(it.rot);
+      const starIcon = skin.sdf === 'star' && it.part ? icon : undefined;
+      const rot = starIcon ? it.rot + starIcon.rotation : it.rot;
+      const pad = starIcon ? starPop(starIcon.morph) * 1.08 : 1;
+      const hw = it.hw * pad;
+      const hh = it.hh * pad;
+      const c = Math.cos(rot);
+      const s = Math.sin(rot);
       for (const [px, py] of [
-        [-it.hw, -it.hh],
-        [it.hw, -it.hh],
-        [-it.hw, it.hh],
-        [it.hw, it.hh],
+        [-hw, -hh],
+        [hw, -hh],
+        [-hw, hh],
+        [hw, hh],
       ]) {
         const p = apply(m, it.cx - gw / 2 + c * px - s * py, it.cy - gh / 2 + s * px + c * py);
         if (p.x < minX) minX = p.x;
@@ -459,6 +474,7 @@ export class Renderer {
       for (const v of [it.cx, it.cy, it.hw, it.hh, it.rot, it.rgba, it.closed ? 1 : 0]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
     }
     for (const v of [m.a, m.b, m.c, m.d, m.e, m.f]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
+    if (icon) hash = hashIcon(icon, hash);
 
     const ox = Math.floor(minX) - 1;
     const oy = Math.floor(minY) - 1;
@@ -471,7 +487,7 @@ export class Renderer {
     const g = target.ctx;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
-    drawItems(g, items, skin, m, ox, oy);
+    drawItems(g, items, skin, m, ox, oy, icon);
     hash = Math.imul(hash ^ spriteRevision(), 16777619);
 
     const opaque = Number.isFinite(minX) ? { x0: minX, y0: minY, x1: maxX, y1: maxY } : null;

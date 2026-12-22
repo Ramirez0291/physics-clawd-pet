@@ -64,6 +64,8 @@ export interface Pose {
   props: Prop[];
   /** 现在该是什么表情（有表情图的皮肤才看得出来） */
   face: Expression;
+  /** 连续表情沿用当前动作的局部视线。 */
+  gaze?: Vec2;
   /** 完整立绘的待机眼睑，跟随原来的待机姿态。 */
   blink?: boolean;
   /** 拟人类可用原画动作代替部件拼接；仍受同一套物理变换控制。 */
@@ -347,7 +349,10 @@ function coinProps(pet: Pet, skin: Skin, out: Prop[]) {
   const [gw, gh] = skin.grid;
   // 举过头顶欣赏，再塞进眼睛下面的嘴里
   const headY = skin.bodyBox.y - 3;
-  const mouthY = (skin.eyeBox ? skin.eyeBox.y + skin.eyeBox.h : gh * 0.4) + 2.3;
+  // SDF 小脸在身体中央，金币上沿贴近嘴巴，给眼睛留出空间。
+  const mouthY = skin.sdf
+    ? gh * (skin.sdf === 'cloud' ? 0.58 : 0.57) + 2
+    : (skin.eyeBox ? skin.eyeBox.y + skin.eyeBox.h : gh * 0.4) + 2.3;
   let cx = gw / 2;
   let cy: number;
   if (tm < COIN_S) {
@@ -767,8 +772,10 @@ function bananaProps(pet: Pet, skin: Skin, out: Prop[]) {
     );
     return;
   }
-  const headY = skin.bodyBox.y - (skin.floatWalk ? 5.2 : 3.6);
-  const eatY = skin.eyeBox ? skin.eyeBox.y + skin.eyeBox.h + 1.2 : skin.floatWalk ? gh * 0.35 : gh * 0.45;
+  const followTorso = !!skin.sdf;
+  const headY = skin.bodyBox.y - (skin.floatWalk && !followTorso ? 5.2 : 3.6);
+  const eatY = skin.sdf ? gh * 0.55 + 0.5
+    : skin.eyeBox ? skin.eyeBox.y + skin.eyeBox.h + 1.2 : skin.floatWalk ? gh * 0.35 : gh * 0.45;
   const cy = tm < 1.45 ? headY + Math.sin(tm * 9) * 0.3 : headY + (eatY - headY) * smoothstep((tm - 1.45) / 0.3);
   const x0 = Math.round(gw * 1.5) - 6;
   const y0 = Math.round(cy * 3) - 7;
@@ -777,12 +784,12 @@ function bananaProps(pet: Pet, skin: Skin, out: Prop[]) {
     if (pet.bites === 1 && r < 6 && row.includes('C')) return;
     [...row].forEach((ch, c) => {
       if (ch === '.') return;
-      out.push({ x: (x0 + c) * PX, y: (y0 + r) * PX, w: PX, h: PX, rgba: BANANA_PAL[ch] });
+      out.push({ x: (x0 + c) * PX, y: (y0 + r) * PX, w: PX, h: PX, rgba: BANANA_PAL[ch], ...(followTorso ? { torso: true } : {}) });
     });
   });
   if (tm < 1.45 && Math.floor(tm * 8) % 2 === 0) {
-    out.push({ x: (x0 + 13) * PX, y: (y0 + 1) * PX, w: 2 * PX, h: PX, rgba: C.spark });
-    out.push({ x: (x0 - 2) * PX, y: (y0 + 3) * PX, w: PX, h: 2 * PX, rgba: C.spark });
+    out.push({ x: (x0 + 13) * PX, y: (y0 + 1) * PX, w: 2 * PX, h: PX, rgba: C.spark, ...(followTorso ? { torso: true } : {}) });
+    out.push({ x: (x0 - 2) * PX, y: (y0 + 3) * PX, w: PX, h: 2 * PX, rgba: C.spark, ...(followTorso ? { torso: true } : {}) });
   }
 }
 
@@ -1307,6 +1314,11 @@ export function computePose(pet: Pet, skin: Skin): Pose {
   const each = (fn: (pp: PartPose, part: Skin['parts'][number], i: number) => void) =>
     skin.parts.forEach((part, i) => fn(parts[i], part, i));
 
+  const cloudThink = () => {
+    torso.rot = 0.075 * Math.sin(t * 2.1);
+    torso.dy = -0.45 * (1 + Math.sin(t * 4.2));
+  };
+
   // 躯干压低 crouch 格（保持底边不动）
   const crouchBy = (amount: number) => {
     torso.sy = (bodyH - amount) / bodyH;
@@ -1315,7 +1327,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
   switch (pet.mode) {
     case 'idle': {
       if (skin.floatWalk) {
-        // 无眼四角星：离地悬浮呼吸；AI 思考时如 Gemini 官方加载动画般丝滑自转脉动！
+        // 四角星：离地悬浮呼吸；AI 思考时如 Gemini 官方加载动画般丝滑自转脉动！
         torso.dy = -1.65 + Math.sin(t * 2.8) * 0.45;
         if (pet.agentMood === 'thinking') {
           torso.rot = t * 2.7 + Math.sin(t * 5.4) * 0.32;
@@ -1325,6 +1337,8 @@ export function computePose(pet: Pet, skin: Skin): Pose {
         } else {
           torso.rot = Math.sin(t * 1.8) * 0.07;
         }
+      } else if (skin.sdf === 'cloud' && pet.agentMood === 'thinking') {
+        cloudThink();
       } else if (skin.rollWalk) {
         // 六花结：AI 思考时像精密星盘一样原地匀速旋转
         if (pet.agentMood === 'thinking') {
@@ -1500,7 +1514,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       eyeLookScale = 0;
       if (pet.peekedAt !== null) {
         openEye = pet.peekSide;
-      } else if (pet.asleep) {
+      } else if (pet.asleep && !skin.sdf) {
         snotProps(pet, skin, breath, props);
       }
       break;
@@ -1651,6 +1665,8 @@ export function computePose(pet: Pet, skin: Skin): Pose {
         if (skin.floatWalk) {
           torso.dy = -1.9 + Math.sin(t * 3.5) * 0.35;
           torso.rot = t * 2.3 + Math.sin(t * 4.6) * 0.28;
+        } else if (skin.sdf === 'cloud') {
+          cloudThink();
         } else if (skin.rollWalk) {
           torso.rot = t * 1.9;
         }
@@ -1990,7 +2006,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       break;
     }
     case 'ponder': {
-      // OpenAI 六花结专属 84s 深度思考：星盘自转 + 环绕翡翠光点 + 圆角进度胶囊 → 圆形对勾徽章！
+      // Codex 专属 84s 深度思考：星盘自转 + 环绕翡翠光点 + 圆角进度胶囊 → 圆形对勾徽章！
       const tm = pet.modeTime;
       const done = tm >= PONDER_DING;
       if (!done) {
@@ -2210,6 +2226,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
   });
 
   const pose: Pose = { torso, parts, props, face: faceFor(pet), ...(clipFloor ? { clipFloor: true } : {}), ...(openEye ? { openEye } : {}) };
+  if (skin.sdf) pose.gaze = look;
   return skin.category === 'humanoid' ? adaptHumanoidPose(pet, skin, pose) : pose;
 }
 
