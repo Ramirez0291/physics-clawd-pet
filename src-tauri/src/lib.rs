@@ -16,6 +16,7 @@ mod dsh;
 mod input;
 mod lang;
 mod platform;
+mod pi;
 mod startup;
 mod watcher;
 
@@ -43,6 +44,9 @@ pub fn cli(args: &[String]) -> Option<i32> {
     }
     if args.iter().any(|a| a == "--remove-dsh-plugin") {
         return Some(if dsh::uninstall().is_ok() { 0 } else { 1 });
+    }
+    if args.iter().any(|a| a == "--remove-pi-extension") {
+        return Some(if pi::uninstall().is_ok() { 0 } else { 1 });
     }
     None
 }
@@ -379,6 +383,37 @@ fn agy_install(token: State<BridgeToken>, permission: bool) -> Result<(), String
 #[tauri::command]
 fn agy_uninstall() -> Result<(), String> {
     agy::uninstall()
+}
+
+#[tauri::command]
+fn pi_status(app: AppHandle, bridge: State<Arc<claude::Bridge>>) -> CcStatus {
+    let hooks = match config_path(&app, "claude-bridge.json") {
+        Ok(path) => pi::status(&path),
+        Err(e) => claude::HookStatus {
+            installed: false,
+            permission: false,
+            current: false,
+            settings_path: String::new(),
+            error: Some(e),
+        },
+    };
+    CcStatus {
+        hooks,
+        port: claude::PORT,
+        bridge_error: bridge.error.lock().unwrap().clone(),
+        last_event: bridge.last_pi_event.load(std::sync::atomic::Ordering::Relaxed),
+    }
+}
+
+#[tauri::command]
+fn pi_install(app: AppHandle, token: State<BridgeToken>, permission: bool) -> Result<(), String> {
+    token.get()?;
+    pi::install(&config_path(&app, "claude-bridge.json")?, permission)
+}
+
+#[tauri::command]
+fn pi_uninstall() -> Result<(), String> {
+    pi::uninstall()
 }
 
 /// 权限气泡上的按钮：allow / deny / pass（交还终端）
@@ -729,6 +764,7 @@ fn setup_app(handle: &AppHandle) -> Result<(), String> {
     let bridge = claude::Bridge::new(token.get().unwrap_or_default().to_string());
     match token.get() {
         Ok(token) => {
+            let token_file = config_path(handle, "claude-bridge.json")?;
             bridge.start(handle.clone());
             if let Some(error) = bridge.error.lock().unwrap().as_deref() {
                 let _ = startup::log(error);
@@ -738,6 +774,7 @@ fn setup_app(handle: &AppHandle) -> Result<(), String> {
             refresh_hook("Codex", codex::status(token), |p| codex::install(token, p));
             refresh_hook("DeepSeek Harness", dsh::status(token), |p| dsh::install(token, p));
             refresh_hook("Antigravity", agy::status(token), |p| agy::install(token, p));
+            refresh_hook("pi", pi::status(&token_file), |p| pi::install(&token_file, p));
         }
         Err(e) => {
             let error = format!("AI bridge token: {e}");
@@ -800,6 +837,9 @@ pub fn run() {
             agy_status,
             agy_install,
             agy_uninstall,
+            pi_status,
+            pi_install,
+            pi_uninstall,
             cc_decide
         ])
         .setup(|app| {

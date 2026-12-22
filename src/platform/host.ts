@@ -9,9 +9,9 @@ import { pick } from '../assistant/i18n';
 /** 只在浏览器预览里会看到的提示 */
 const PREVIEW_NO_LINK = () =>
   pick({
-    zh: '浏览器预览里不能联动 Claude Code / Codex / DeepSeek Harness / Antigravity',
-    ja: 'ブラウザのプレビューではClaude Code / Codex / DeepSeek Harness / Antigravityと連携できません',
-    en: 'Claude Code / Codex / DeepSeek Harness / Antigravity linking is not available in the browser preview',
+    zh: '浏览器预览里不能联动 Claude Code / Codex / DeepSeek Harness / Antigravity / pi',
+    ja: 'ブラウザのプレビューではClaude Code / Codex / DeepSeek Harness / Antigravity / piと連携できません',
+    en: 'Claude Code / Codex / DeepSeek Harness / Antigravity / pi linking is not available in the browser preview',
   });
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -255,6 +255,28 @@ export async function agyUninstall(): Promise<void> {
   if (!isTauri) return;
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('agy_uninstall');
+}
+
+export async function piStatus(): Promise<CcStatus> {
+  if (!isTauri) {
+    const status = await ccStatus();
+    return { ...status, hooks: { ...status.hooks, settings_path: '~/.pi/agent/clawd-pet.json' } };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<CcStatus>('pi_status');
+}
+
+/** 把扩展和配置装进 pi 的 agent 目录；permission 仅为统一接口，pi 不支持气泡审批。 */
+export async function piInstall(permission: boolean): Promise<void> {
+  if (!isTauri) throw new Error(PREVIEW_NO_LINK());
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('pi_install', { permission });
+}
+
+export async function piUninstall(): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('pi_uninstall');
 }
 
 /** 权限气泡上的选择：allow / deny / pass（交还终端） */

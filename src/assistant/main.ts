@@ -22,6 +22,9 @@ import {
   loadAssistant,
   openDebugPanel,
   pickIcsFile,
+  piInstall,
+  piStatus,
+  piUninstall,
   saveAssistant,
 } from '../platform/host';
 import { dayLabel, hhmm, pick } from './i18n';
@@ -338,14 +341,15 @@ async function main() {
     b.onclick = () => bus.emit('assistant-cmd', { cmd: 'test', kind: b.dataset.test });
   }
 
-  // ---------- 四阵营 AI 联动 ----------
+  // ---------- 五阵营 AI 联动 ----------
 
-  const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'dsh', 'agy'];
+  const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'dsh', 'agy', 'pi'];
   const PROVIDER_LABEL: Record<AgentProvider, string> = {
     claude: 'Claude',
     codex: 'Codex',
     dsh: 'DeepSeek',
     agy: 'Antigravity',
+    pi: 'pi',
   };
   const allStatuses: Partial<Record<AgentProvider, CcStatus>> = {};
   let cc: CcStatus | null = null;
@@ -358,6 +362,7 @@ async function main() {
     codex: { status: codexStatus, install: codexInstall, uninstall: codexUninstall },
     dsh: { status: dshStatus, install: dshInstall, uninstall: dshUninstall },
     agy: { status: agyStatus, install: agyInstall, uninstall: agyUninstall },
+    pi: { status: piStatus, install: piInstall, uninstall: piUninstall },
   };
   let refreshing = 0;
   const permBox = $<HTMLInputElement>('ccPermission');
@@ -425,12 +430,12 @@ async function main() {
     toggle.textContent = canDisable ? W.ccDisable : h.installed ? W.ccReinstall : W.ccEnable;
     toggle.className = canDisable ? '' : 'primary';
     toggle.disabled = !!cc.bridge_error && !h.installed;
-    permBox.disabled = !!cc.bridge_error;
-    $('ccHint').textContent = (provider === 'codex' ? W.codexHint : provider === 'dsh' ? W.dshHint : provider === 'agy' ? W.agyHint : W.ccHint)(h.settings_path);
+    permBox.disabled = provider === 'pi' || !!cc.bridge_error;
+    $('ccHint').textContent = (provider === 'codex' ? W.codexHint : provider === 'dsh' ? W.dshHint : provider === 'agy' ? W.agyHint : provider === 'pi' ? W.piHint : W.ccHint)(h.settings_path);
     const permLabel = permBox.parentElement?.querySelector('span');
     if (permLabel) permLabel.textContent = linkText(W.ccPermission);
 
-    // 汇总显示全部四阵营正在联动的会话（带阵营角标），哪家在干活一目了然
+    // 汇总显示全部五阵营正在联动的会话（带阵营角标），哪家在干活一目了然
     const sessions = live?.sessions ?? [];
     $('ccSessions').replaceChildren(
       ...sessions.map((s) => {
@@ -481,10 +486,10 @@ async function main() {
   for (const card of providerCards) {
     card.onclick = () => {
       const v = card.dataset.provider;
-      provider = v === 'codex' || v === 'dsh' || v === 'agy' ? v : 'claude';
+      provider = v === 'codex' || v === 'dsh' || v === 'agy' || v === 'pi' ? v : 'claude';
       const cur = allStatuses[provider];
-      // Antigravity 没有权限请求事件，勾上就是每条 shell 命令都等气泡，未开启时默认不勾
-      permBox.checked = cur?.hooks.installed ? cur.hooks.permission : provider !== 'agy';
+      // Antigravity 默认不逐条请求权限；pi 不支持气泡审批，两家未开启时都不默认勾选
+      permBox.checked = cur?.hooks.installed ? cur.hooks.permission : provider !== 'agy' && provider !== 'pi';
       renderClaude();
       void refreshClaude();
     };

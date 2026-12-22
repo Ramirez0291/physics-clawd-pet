@@ -17,11 +17,16 @@ import type { Skin, SkinCategory } from '../skin/types';
 
 const PROVIDERS: readonly AgentProvider[] = ['claude', 'agy', 'codex', 'dsh'];
 
+/** 还没有专属皮肤的阵营：可以联动，但不下场当伙伴（否则会和主宠撞脸） */
+const CHAMPIONLESS: ReadonlySet<AgentProvider> = new Set<AgentProvider>(['pi']);
+
+// pi 还没有自己的皮肤，先借用 Clawd 的；CHAMPIONLESS 保证这身皮只会出现在主宠身上
 const CREATURE_CHAMPION: Record<AgentProvider, string> = {
   claude: 'clawd',
   agy: 'gemini-star',
   codex: 'knotty',
   dsh: 'mini-whale',
+  pi: 'clawd',
 };
 
 const HUMANOID_CHAMPION: Record<AgentProvider, string> = {
@@ -29,6 +34,7 @@ const HUMANOID_CHAMPION: Record<AgentProvider, string> = {
   agy: 'gemini',
   codex: 'codex',
   dsh: 'blue-whale',
+  pi: 'miss-claude',
 };
 
 /** 反查某个皮肤属于哪个 AI 阵营（用于判断主宠物已经代表了哪一家） */
@@ -160,7 +166,7 @@ export class FactionSquad {
     }
 
     for (const [prov, st] of states) {
-      if (prov === mainProv) continue;
+      if (prov === mainProv || CHAMPIONLESS.has(prov)) continue;
       let member = this.list.find((m) => m.leftAt === null && m.provider === prov);
       if (!member && st.mood !== 'idle') {
         member = this.spawnProvider(prov, false) ?? undefined;
@@ -228,7 +234,7 @@ export class FactionSquad {
     return m?.pet ?? null;
   }
 
-  /** 四大阵营全员集结！ */
+  /** 四大阵营全员集结（pi 暂时没有专属皮肤，不带它下场） */
   summonAll() {
     const mainProv = skinProvider(this.mainSkin().id);
     for (const p of PROVIDERS) {
