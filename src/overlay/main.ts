@@ -11,6 +11,7 @@ import {
   Pet,
   type Platform,
 } from '../engine/pet';
+import { isChristmas } from '../engine/santa';
 import { VelocitySampler } from '../engine/throw';
 import { buildWorld, clipToScreens, type Display, screenAt } from '../engine/world';
 import {
@@ -349,6 +350,12 @@ async function main() {
     if (clips.has('ghost') && Math.random() < 0.4) playClip('ghost');
     else pet.cue('magic');
   }, 30_000);
+
+  // ---------- 平安夜和圣诞节：两天一直戴着圣诞帽。电脑不关机也要到日子戴上、过完摘掉 ----------
+
+  const dressUp = () => (renderer.christmas = isChristmas(new Date()));
+  dressUp();
+  setInterval(dressUp, 60_000);
 
   // ---------- 鼠标（支持主宠与所有驻场阵营伙伴独立抓取、抛掷、右键面板） ----------
 

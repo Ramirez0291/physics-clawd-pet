@@ -3,6 +3,7 @@ import { type Tuning, cellSize, spritePixel } from '../engine/params';
 import type { ParticleSystem } from '../engine/particles';
 import { MAGIC_FIRE, MAGIC_FIRE_END, MAGIC_GROW, NORMAL, type Pet, wandGeom, wandLift } from '../engine/pet';
 import { bodyTransform, computePose, type Pose } from '../engine/pose';
+import { SANTA_HAT_RISE, wearSantaHat } from '../engine/santa';
 import type { Skin } from '../skin/types';
 import { type Clip, clipFrame } from './clips';
 import { hashIcon, IconAnimator, starPop } from './icon';
@@ -32,6 +33,8 @@ interface SpriteFrame {
   hash: number;
   /** 特效（星星、爱心、感叹号、粒子）的像素块大小（设备像素） */
   fx: number;
+  /** 戴着圣诞帽：帽子比头顶高出多少（CSS 像素），头顶的特效要让开 */
+  hat?: number;
 }
 
 interface Ghost {
@@ -45,6 +48,9 @@ interface Ghost {
 }
 
 const GHOST_LIFE = 0.12;
+
+/** 头顶的特效离身体中心至少多远（CSS 像素）：怎么转都不压到身体，戴着帽子再让出帽子的高度 */
+const headRoom = (pet: Pet, f: SpriteFrame) => Math.max(pet.halfW, pet.halfH + (f.hat ?? 0));
 
 /** 附带独立皮肤一起画的宠物（兼容直接传 Pet，默认复用主宠皮肤） */
 export type ExtraPet = Pet | { pet: Pet; skin: Skin; clips?: Map<string, Clip> };
@@ -90,6 +96,8 @@ export class Renderer {
   private extraFrames = new Map<Pet, SpriteFrame>();
   private ghosts: Ghost[] = [];
   private ghostPool: HTMLCanvasElement[] = [];
+  /** 平安夜和圣诞节：允许戴圣诞帽的皮肤都戴上（迷你 Clawd、驻场搭档一起） */
+  christmas = false;
   private lastSig = '';
   private fullClear = true;
   /** 迷你 Clawd 或同屏二号角色：各有一块精灵画布 */
@@ -245,6 +253,7 @@ export class Renderer {
     const clip = pet.mode === 'clip' && pet.clip !== null ? clips?.get(pet.clip) : undefined;
     if (clip) return this.drawClip(pet, skin, T, target, clip);
     const pose = computePose(pet, skin);
+    const hat = this.christmas && wearSantaHat(pet, skin, pose);
     if (pose.motion) {
       const frame = this.drawMotion(pet, skin, T, target, pose);
       if (frame) return frame;
@@ -427,7 +436,7 @@ export class Renderer {
       ox1 >= ox0
         ? { x0: ox + ox0 * up, y0: oy + oy0 * up, x1: ox + (ox1 + 1) * up, y1: oy + (oy1 + 1) * up }
         : null;
-    return { ox, oy, up, w: W, h: H, m, opaque, hash: hash >>> 0, fx: up };
+    return { ox, oy, up, w: W, h: H, m, opaque, hash: hash >>> 0, fx: up, ...(hat ? { hat: SANTA_HAT_RISE * unitCss } : {}) };
   }
 
   /** 平滑画风：画进精灵画布，1 个精灵像素 = 1 个设备像素 */
@@ -692,7 +701,7 @@ export class Renderer {
     const rise = Math.min(1, e.t / 0.08);
     const cx = Math.round((pet.pos.x + pet.visOffset.x) * d);
     const bottom = Math.round(
-      (pet.pos.y + pet.visOffset.y - Math.max(pet.halfW, pet.halfH)) * d - u * (2 + 2 * rise),
+      (pet.pos.y + pet.visOffset.y - headRoom(pet, f)) * d - u * (2 + 2 * rise),
     );
     // 感叹号：2 格宽，竖条 4 格 + 空 1 格 + 点 1 格，深色描边
     const cells: [number, number][] = [];
@@ -838,7 +847,7 @@ export class Renderer {
     const d = this.dpr;
     const u = f.fx;
     const cx = Math.round((pet.pos.x + pet.visOffset.x) * d);
-    const y = Math.round((pet.pos.y + pet.visOffset.y - Math.max(pet.halfW, pet.halfH)) * d - u * 4);
+    const y = Math.round((pet.pos.y + pet.visOffset.y - headRoom(pet, f)) * d - u * 4);
     const lit = Math.floor(pet.t * 3) % 3;
     const o = Math.max(1, Math.round(u / 2));
     for (let i = 0; i < 3; i++) {

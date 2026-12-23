@@ -142,6 +142,8 @@ export interface SkinDef {
   legend?: Record<string, string>;
   /** 会做哪些小动作，默认电脑、炒股、吃TOKEN；也可以加上专属动作 */
   actions?: Activity[];
+  /** 平安夜和圣诞节戴圣诞帽（见 engine/santa.ts） */
+  santaHat?: boolean;
   /** 电脑怎么用：side 摆在身边、屏幕朝外（默认）；lap 坐下来放在腿上，两只手一起敲 */
   laptop?: 'side' | 'lap';
   /** 按绘制顺序排列，后面的盖在前面上面 */

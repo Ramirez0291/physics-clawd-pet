@@ -4,6 +4,7 @@
   "description": "Claude Code 的吉祥物 Clawd（同人皮肤，非官方）",
   "grid": [16, 10],
   "actions": ["laptop", "stocks", "coin", "parachute", "sleep"],
+  "santaHat": true,
   "palette": {
     "body": "#D77757",
     "eye": "#141413",
