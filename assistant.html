@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Clawd 小助手</title>
+    <title data-t="title">Clawd</title>
     <link rel="stylesheet" href="/src/assistant/assistant.css" />
   </head>
   <body>
     <div class="tab-bar">
-      <nav class="tabs track" role="tablist" aria-label="小助手分页">
+      <nav class="tabs track" role="tablist" data-t-label="tabsLabel">
         <button id="tab-btn-todo" type="button" role="tab" data-tab="todo" data-t="tabTodo" aria-selected="true"></button>
         <button id="tab-btn-calendar" type="button" role="tab" data-tab="calendar" data-t="tabCalendar" aria-selected="false" tabindex="-1"></button>
         <button id="tab-btn-remind" type="button" role="tab" data-tab="remind" data-t="tabRemind" aria-selected="false" tabindex="-1"></button>
@@ -158,7 +158,10 @@
         </div>
       </section>
     </main>
-    <footer id="note" class="note"></footer>
+    <footer>
+      <p id="note" class="note" role="status"></p>
+      <select id="language"></select>
+    </footer>
     <script type="module" src="/src/assistant/main.ts"></script>
   </body>
 </html>

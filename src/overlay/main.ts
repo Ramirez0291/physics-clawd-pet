@@ -24,7 +24,9 @@ import {
   idleMs,
   saveTuning,
   type ScreenInfo,
+  syncLang,
 } from '../platform/host';
+import { M, onLang, skinName } from '../i18n';
 import { type Clip, loadClip } from '../render/clips';
 import { Renderer } from '../render/renderer';
 import { SKINS, findSkin } from '../skin/registry';
@@ -109,6 +111,7 @@ async function main() {
 
   const canvas = document.getElementById('stage') as HTMLCanvasElement;
   const bus = await createBus();
+  await syncLang(bus);
   const host = await createOverlayHost();
   const saved = await loadTuning();
   let tuning: Tuning = mergeTuning(DEFAULT_TUNING, saved);
@@ -232,7 +235,7 @@ async function main() {
           (s, i) =>
             `<rect x="${s.left + 1}" y="${s.top + 1}" width="${s.right - s.left - 2}" height="${s.bottom - s.top - 2}" ` +
             'fill="none" stroke="#d77757" stroke-width="2" stroke-dasharray="8 6"/>' +
-            `<text x="${s.left + 10}" y="${s.top + 22}">模拟屏幕 ${i + 1}</text>`,
+            `<text x="${s.left + 10}" y="${s.top + 22}">${M.preview.simScreen(i + 1)}</text>`,
         )
         .join('');
   };
@@ -252,6 +255,7 @@ async function main() {
     if (lost) dropHome();
     drawSimScreens(sim ? world : null);
   };
+  onLang(() => simLayer && drawSimScreens(world));
 
   let gotScreens = false;
   host.onScreens((msg) => {
@@ -530,7 +534,10 @@ async function main() {
 
   // ---------- 形象 ----------
 
-  host.setSkins(skinList, skin.id);
+  /** 托盘"形象"菜单：名字跟着界面语言走 */
+  const sendSkins = () => host.setSkins(skinList.map((s) => ({ ...s, name: skinName(s) })), skin.id);
+  sendSkins();
+  onLang(sendSkins);
   bus.on('pet-skin', (msg: { id: string }) => {
     const next = SKINS.find((s) => s.id === msg.id);
     if (next && next.id !== skin.id) {
@@ -540,7 +547,7 @@ async function main() {
       persist({ skin: skin.id });
     }
     // 点的是已选中的那项时，菜单会把勾去掉，所以总是重发一遍
-    host.setSkins(skinList, skin.id);
+    sendSkins();
   });
 
   // ---------- 大小：托盘菜单 / 在宠物上滚滚轮（调教面板里开启） ----------
@@ -852,15 +859,18 @@ function setupBrowserPreview() {
   document.body.classList.add('browser');
   const bar = document.createElement('div');
   bar.className = 'preview-bar';
-  bar.innerHTML = '浏览器预览模式 · 拖住 Clawd 甩出去 · 在它头上来回晃鼠标摸摸它 · ';
   const btn = document.createElement('button');
-  btn.textContent = '打开调教面板 (D)';
   btn.onclick = () => void openDebugPanel();
-  bar.append(btn);
   // 测试"避让输入框"：点进去打字，Clawd 会让开
   const input = document.createElement('textarea');
   input.className = 'preview-input';
-  input.placeholder = '点这里打字试试：Clawd 会给输入框让路';
+  const localize = () => {
+    btn.textContent = M.preview.openPanel;
+    bar.replaceChildren(M.preview.bar, btn);
+    input.placeholder = M.preview.input;
+  };
+  localize();
+  onLang(localize);
   document.body.append(bar, input);
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLTextAreaElement) return;

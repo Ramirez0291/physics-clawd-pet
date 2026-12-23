@@ -21,7 +21,7 @@ use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXI
 use crate::assist::{
     bad_url, cannot_reach, http_status, net_error, too_large, unsupported_scheme, NetError, MAX_BODY,
 };
-use crate::lang::tr;
+use crate::lang::{tr, By};
 
 /// 距离上一次键盘/鼠标操作多少毫秒（整个系统的，不只是本程序）
 pub fn idle_ms() -> u64 {
@@ -62,7 +62,15 @@ fn last_error(what: &str) -> String {
 }
 
 fn read_failed() -> String {
-    tr("读取数据失败", "データの読み取りに失敗しました", "Could not read the data")
+    tr(By {
+        zh_cn: "读取数据失败",
+        zh_tw: "讀取資料失敗",
+        en: "Could not read the data",
+        ja: "データの読み取りに失敗しました",
+        ko: "데이터를 읽지 못했습니다",
+        fr: "Lecture des données impossible",
+        es: "No se pudieron leer los datos",
+    })
 }
 
 /// GET 一个 http(s) 地址，返回原始字节（解码交给 assist::decode_text）。自动跟随重定向、解 gzip。
@@ -106,7 +114,15 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
             0,
         ));
         if session.0.is_null() {
-            return Err(last_error(&tr("初始化网络失败", "ネットワークの初期化に失敗しました", "Could not start networking")));
+            return Err(last_error(&tr(By {
+                zh_cn: "初始化网络失败",
+                zh_tw: "網路初始化失敗",
+                en: "Could not start networking",
+                ja: "ネットワークの初期化に失敗しました",
+                ko: "네트워크를 초기화하지 못했습니다",
+                fr: "Impossible d'initialiser le réseau",
+                es: "No se pudo iniciar la red",
+            })));
         }
         let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000);
         let connect = Handle(WinHttpConnect(session.0, &host, parts.nPort, 0));
@@ -124,15 +140,39 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
             flags,
         ));
         if request.0.is_null() {
-            return Err(last_error(&tr("请求失败", "リクエストに失敗しました", "Request failed")));
+            return Err(last_error(&tr(By {
+                zh_cn: "请求失败",
+                zh_tw: "要求失敗",
+                en: "Request failed",
+                ja: "リクエストに失敗しました",
+                ko: "요청에 실패했습니다",
+                fr: "Échec de la requête",
+                es: "Falló la solicitud",
+            })));
         }
         // gzip / deflate 自动解压（Windows 8.1 起支持；不支持就算了）
         let decompress = 3u32.to_ne_bytes();
         let _ = WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DECOMPRESSION, Some(&decompress));
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)
-            .map_err(|_| last_error(&tr("发送请求失败", "リクエストの送信に失敗しました", "Could not send the request")))?;
+            .map_err(|_| last_error(&tr(By {
+                zh_cn: "发送请求失败",
+                zh_tw: "傳送要求失敗",
+                en: "Could not send the request",
+                ja: "リクエストの送信に失敗しました",
+                ko: "요청을 보내지 못했습니다",
+                fr: "Impossible d'envoyer la requête",
+                es: "No se pudo enviar la solicitud",
+            })))?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())
-            .map_err(|_| last_error(&tr("没有收到响应", "応答がありません", "No response")))?;
+            .map_err(|_| last_error(&tr(By {
+                zh_cn: "没有收到响应",
+                zh_tw: "沒有收到回應",
+                en: "No response",
+                ja: "応答がありません",
+                ko: "응답이 없습니다",
+                fr: "Aucune réponse",
+                es: "No hubo respuesta",
+            })))?;
 
         let mut status = 0u32;
         let mut len = size_of::<u32>() as u32;
@@ -144,7 +184,15 @@ pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
             &mut len,
             std::ptr::null_mut(),
         )
-        .map_err(|_| last_error(&tr("读取状态码失败", "ステータスコードを読み取れません", "Could not read the status code")))?;
+        .map_err(|_| last_error(&tr(By {
+            zh_cn: "读取状态码失败",
+            zh_tw: "讀取狀態碼失敗",
+            en: "Could not read the status code",
+            ja: "ステータスコードを読み取れません",
+            ko: "상태 코드를 읽을 수 없습니다",
+            fr: "Impossible de lire le code de réponse",
+            es: "No se pudo leer el código de estado",
+        })))?;
         if status != 200 {
             return Err(http_status(status as i64));
         }

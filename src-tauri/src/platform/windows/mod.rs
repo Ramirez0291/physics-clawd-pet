@@ -94,11 +94,15 @@ pub fn ui_language() -> Lang {
     from_langid(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
 }
 
-/// Windows 的 LANGID：低 10 位是主语言（0x04 = 中文，简体繁体都算；0x11 = 日文）
+/// Windows 的 LANGID：低 10 位是主语言，高 6 位是地区（中文按地区分简繁：台湾、香港、澳门、不带地区的繁体）
 fn from_langid(id: u16) -> Lang {
     match id & 0x3ff {
-        0x04 => Lang::Zh,
+        0x04 if matches!(id >> 10, 0x01 | 0x03 | 0x05 | 0x1f) => Lang::ZhTw,
+        0x04 => Lang::ZhCn,
         0x11 => Lang::Ja,
+        0x12 => Lang::Ko,
+        0x0c => Lang::Fr,
+        0x0a => Lang::Es,
         _ => Lang::En,
     }
 }
@@ -144,10 +148,16 @@ mod tests {
     #[test]
     fn langid_maps_primary_language() {
         assert_eq!(from_langid(0x0411), Lang::Ja); // ja-JP
-        assert_eq!(from_langid(0x0804), Lang::Zh); // zh-CN
-        assert_eq!(from_langid(0x0404), Lang::Zh); // zh-TW
-        assert_eq!(from_langid(0x0c04), Lang::Zh); // zh-HK
+        assert_eq!(from_langid(0x0804), Lang::ZhCn); // zh-CN
+        assert_eq!(from_langid(0x1004), Lang::ZhCn); // zh-SG
+        assert_eq!(from_langid(0x0404), Lang::ZhTw); // zh-TW
+        assert_eq!(from_langid(0x0c04), Lang::ZhTw); // zh-HK
+        assert_eq!(from_langid(0x1404), Lang::ZhTw); // zh-MO
+        assert_eq!(from_langid(0x7c04), Lang::ZhTw); // zh-Hant
         assert_eq!(from_langid(0x0409), Lang::En); // en-US
-        assert_eq!(from_langid(0x0412), Lang::En); // ko-KR 归到英文
+        assert_eq!(from_langid(0x0412), Lang::Ko); // ko-KR
+        assert_eq!(from_langid(0x0c0c), Lang::Fr); // fr-CA
+        assert_eq!(from_langid(0x080a), Lang::Es); // es-MX
+        assert_eq!(from_langid(0x0407), Lang::En); // de-DE 归到英文
     }
 }

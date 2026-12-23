@@ -1,7 +1,7 @@
 // 日历订阅的缓存：按设置的间隔下载/读取每个来源，解析出最近几天的日程。
 
 import { fetchText, readTextFile } from '../platform/host';
-import { T } from './i18n';
+import { T } from '../i18n';
 import { type CalEvent, parseCalendar } from './ical';
 import { type CalendarSource, normalizeUrl } from './model';
 

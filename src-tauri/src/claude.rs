@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter};
 
-use crate::lang::tr;
+use crate::lang::{tr, tr_with, By};
 use crate::platform;
 
 /// 固定端口：hook 命令行里写的就是它
@@ -244,11 +244,18 @@ impl Bridge {
         let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
             Ok(l) => l,
             Err(e) => {
-                *self.error.lock().unwrap() = Some(tr(
-                    &format!("端口 {PORT} 被占用：{e}"),
-                    &format!("ポート {PORT} は使用中です：{e}"),
-                    &format!("Port {PORT} is already in use: {e}"),
-                ));
+                *self.error.lock().unwrap() = Some(tr_with(
+                    By {
+                        zh_cn: "端口 {} 被占用",
+                        zh_tw: "連接埠 {} 已被占用",
+                        en: "Port {} is already in use",
+                        ja: "ポート {} は使用中です",
+                        ko: "포트 {}이(가) 이미 사용 중입니다",
+                        fr: "Le port {} est déjà utilisé",
+                        es: "El puerto {} ya está en uso",
+                    },
+                    PORT,
+                ) + &format!(" ({e})"));
                 return;
             }
         };
@@ -394,11 +401,15 @@ fn read_settings(path: &PathBuf) -> Result<Map<String, Value>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     // 记事本、PowerShell 5.1 存出来的文件可能带 BOM，或者是 UTF-16 / 系统代码页（日文系统是 Shift_JIS）
     let text = String::from_utf8(bytes).map_err(|_| {
-        tr(
-            "settings.json 不是 UTF-8 编码，没有改动（请用 UTF-8 重新保存）",
-            "settings.json がUTF-8ではないため、変更していません（UTF-8で保存し直してください）",
-            "settings.json is not UTF-8, so it was left unchanged (re-save it as UTF-8)",
-        )
+        tr(By {
+            zh_cn: "settings.json 不是 UTF-8 编码，没有改动（请用 UTF-8 重新保存）",
+            zh_tw: "settings.json 不是 UTF-8 編碼，未做修改（請用 UTF-8 重新儲存）",
+            en: "settings.json is not UTF-8, so it was left unchanged (re-save it as UTF-8)",
+            ja: "settings.json がUTF-8ではないため、変更していません（UTF-8で保存し直してください）",
+            ko: "settings.json이 UTF-8이 아니어서 바꾸지 않았습니다 (UTF-8로 다시 저장하세요)",
+            fr: "settings.json n'est pas en UTF-8 et n'a pas été modifié (enregistre-le en UTF-8)",
+            es: "settings.json no está en UTF-8 y no se ha modificado (guárdalo en UTF-8)",
+        })
     })?;
     let text = text.trim_start_matches('\u{feff}');
     if text.trim().is_empty() {
@@ -406,15 +417,26 @@ fn read_settings(path: &PathBuf) -> Result<Map<String, Value>, String> {
     }
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(m)) => Ok(m),
-        Ok(_) => Err(tr(
-            "settings.json 不是一个 JSON 对象",
-            "settings.json がJSONオブジェクトではありません",
-            "settings.json is not a JSON object",
-        )),
-        Err(e) => Err(tr(
-            &format!("settings.json 格式不对，没有改动：{e}"),
-            &format!("settings.json の形式が正しくないため、変更していません：{e}"),
-            &format!("settings.json is not valid JSON, so it was left unchanged: {e}"),
+        Ok(_) => Err(tr(By {
+            zh_cn: "settings.json 不是一个 JSON 对象",
+            zh_tw: "settings.json 不是 JSON 物件",
+            en: "settings.json is not a JSON object",
+            ja: "settings.json がJSONオブジェクトではありません",
+            ko: "settings.json이 JSON 객체가 아닙니다",
+            fr: "settings.json n'est pas un objet JSON",
+            es: "settings.json no es un objeto JSON",
+        })),
+        Err(e) => Err(tr_with(
+            By {
+                zh_cn: "settings.json 格式不对，没有改动：{}",
+                zh_tw: "settings.json 格式不正確，未做修改：{}",
+                en: "settings.json is not valid JSON, so it was left unchanged: {}",
+                ja: "settings.json の形式が正しくないため、変更していません：{}",
+                ko: "settings.json 형식이 올바르지 않아 바꾸지 않았습니다: {}",
+                fr: "settings.json n'est pas un JSON valide et n'a pas été modifié : {}",
+                es: "settings.json no es un JSON válido y no se ha modificado: {}",
+            },
+            e,
         )),
     }
 }
@@ -455,9 +477,28 @@ fn write_settings(path: &PathBuf, settings: Map<String, Value>) -> Result<(), St
 
 /// 装上（或者更新）我们的 hooks。permission：是否接管权限请求
 pub fn install(token: &str, permission: bool) -> Result<(), String> {
-    let path = settings_path().ok_or_else(|| tr("找不到用户目录", "ユーザーフォルダが見つかりません", "Could not find the user folder"))?;
-    let entry = hook_entry(token)
-        .ok_or_else(|| tr("找不到本程序的路径", "このアプリの場所が分かりません", "Could not determine this app's location"))?;
+    let path = settings_path().ok_or_else(|| {
+        tr(By {
+            zh_cn: "找不到用户目录",
+            zh_tw: "找不到使用者資料夾",
+            en: "Could not find the user folder",
+            ja: "ユーザーフォルダが見つかりません",
+            ko: "사용자 폴더를 찾을 수 없습니다",
+            fr: "Dossier utilisateur introuvable",
+            es: "No se encontró la carpeta del usuario",
+        })
+    })?;
+    let entry = hook_entry(token).ok_or_else(|| {
+        tr(By {
+            zh_cn: "找不到本程序的路径",
+            zh_tw: "找不到本程式的路徑",
+            en: "Could not determine this app's location",
+            ja: "このアプリの場所が分かりません",
+            ko: "이 앱의 위치를 확인할 수 없습니다",
+            fr: "Impossible de localiser cette application",
+            es: "No se pudo determinar la ubicación de esta aplicación",
+        })
+    })?;
     install_into(&path, entry, permission)
 }
 
@@ -467,11 +508,15 @@ fn install_into(path: &PathBuf, entry: Value, permission: bool) -> Result<(), St
     strip_ours(&mut settings);
     let hooks = settings.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
     let Value::Object(hooks) = hooks else {
-        return Err(tr(
-            "settings.json 里的 hooks 不是对象",
-            "settings.json の hooks がオブジェクトではありません",
-            "\"hooks\" in settings.json is not an object",
-        ));
+        return Err(tr(By {
+            zh_cn: "settings.json 里的 hooks 不是对象",
+            zh_tw: "settings.json 裡的 hooks 不是物件",
+            en: "\"hooks\" in settings.json is not an object",
+            ja: "settings.json の hooks がオブジェクトではありません",
+            ko: "settings.json의 hooks가 객체가 아닙니다",
+            fr: "« hooks » dans settings.json n'est pas un objet",
+            es: "«hooks» en settings.json no es un objeto",
+        }));
     };
     let mut add = |event: &str, hook: Value| {
         let list = hooks.entry(event).or_insert_with(|| Value::Array(vec![]));

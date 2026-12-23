@@ -1,13 +1,19 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Clawd</title>
     <style>
-      /* 日文系统里汉字要用日文字形（直、骨、令……），所以字体栈按 <html lang> 切换 */
+      /* 同一个汉字各地写法不同（直、骨、令……），所以字体栈按 <html lang> 切换 */
       :root {
         --ui-font: system-ui, 'Microsoft YaHei UI', sans-serif;
+      }
+      :root:lang(zh-TW) {
+        --ui-font: system-ui, 'Microsoft JhengHei UI', 'PingFang TC', sans-serif;
+      }
+      :root:lang(ko) {
+        --ui-font: system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
       }
       :root:lang(ja) {
         --ui-font: system-ui, 'Yu Gothic UI', 'Meiryo UI', sans-serif;
