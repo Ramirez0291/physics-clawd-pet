@@ -45,7 +45,9 @@ export function packSkinTextures(): Plugin {
         return 'export default undefined';
       }
 
-      const { data, info } = await sharp(await readFile(file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const image = sharp(await readFile(file));
+      const { isPalette } = await image.metadata();
+      const { data, info } = await image.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       const { width, height, channels } = info;
       const atlas = regions.length ? Buffer.alloc(data.length) : data;
       for (const { crop: [x, y, w, h] } of regions) {
@@ -58,8 +60,9 @@ export function packSkinTextures(): Plugin {
           data.copy(atlas, start, start, (row * width + right) * channels);
         }
       }
-      // Color-key masks in the renderer compare individual RGB values.
-      const lossless = regions.some(region => region.matte) || skin.render !== 'sprite';
+      // Color-key masks in the renderer compare individual RGB values. Indexed PNGs are pixel art
+      // drawn at one texel per pixel, so lossy compression would smear them.
+      const lossless = isPalette || regions.some(region => region.matte) || skin.render !== 'sprite';
       const source = await sharp(atlas, { raw: { width, height, channels } })
         .webp({ lossless, quality: 78, alphaQuality: 75, smartSubsample: true, effort: 5 }).toBuffer();
       const ref = this.emitFile({ type: 'asset', name: `${skin.id}-${parse(file).name}.webp`, source });

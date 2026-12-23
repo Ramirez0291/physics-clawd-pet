@@ -78,6 +78,12 @@ describe('皮肤注册表', () => {
     expect(findSkin(undefined).id).toBe(DEFAULT_SKIN);
   });
 
+  it('鲸鱼娘待机会眨眼，睁眼闭眼两帧大小一致', () => {
+    const [body] = findSkin('blue-whale').parts;
+    expect(body.closedImage?.crop.slice(2)).toEqual(body.image?.crop.slice(2));
+    expect(body.closedImage?.crop).not.toEqual(body.image?.crop);
+  });
+
   it('以前选了 DeepSeek 娘的，换成接班的蓝鲸', () => {
     expect(SKINS.some((s) => s.id === 'deepseek')).toBe(false);
     expect(findSkin('deepseek').id).toBe('blue-whale');

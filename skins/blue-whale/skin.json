@@ -25,127 +25,86 @@
       "id": "body",
       "role": "body",
       "rect": [
-        0.08000000000000007,
-        0.4400000000000013,
-        19.84,
-        23.56
+        0.4933,
+        1.2667,
+        19.0133,
+        22.7333
       ],
       "image": {
-        "src": "reference.png",
+        "src": "sprites.png",
         "crop": [
-          343,
-          204,
-          78,
-          92
-        ],
-        "matte": "paper-outline",
-        "sampleStep": 2.45,
-        "paperHoles": [
-          [
-            363,
-            210,
-            20,
-            11
-          ]
+          2,
+          2,
+          46,
+          55
+        ]
+      },
+      "closedImage": {
+        "src": "sprites.png",
+        "crop": [
+          175,
+          186,
+          46,
+          55
         ]
       }
     }
   ],
   "motions": {
     "walk": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            640,
             50,
-            66,
-            89
+            2,
+            34,
+            55
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            669,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              656,
-              55,
-              13,
-              8
-            ]
+            65,
+            57,
+            0.4133
           ]
         },
         {
           "crop": [
-            706,
-            50,
-            66,
-            89
+            86,
+            2,
+            36,
+            56
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            733,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              720,
-              55,
-              14,
-              8
-            ]
+            102,
+            58,
+            0.4133
           ]
         },
         {
           "crop": [
-            772,
-            50,
-            63,
-            89
+            124,
+            2,
+            37,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            799,
-            135,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              785,
-              54,
-              14,
-              8
-            ]
+            140,
+            59,
+            0.4133
           ]
         },
         {
           "crop": [
-            835,
-            50,
-            68,
-            89
+            163,
+            2,
+            36,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            864,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              849,
-              55,
-              15,
-              8
-            ]
+            179,
+            59,
+            0.4133
           ]
         }
       ],
@@ -154,206 +113,96 @@
       "fps": 6
     },
     "love": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            545,
-            874,
-            94,
-            102
+            201,
+            2,
+            45,
+            53
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            595,
-            971,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              577,
-              893,
-              17,
-              8
-            ]
+            224,
+            55,
+            0.4133
           ]
         }
       ]
     },
     "read": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1230,
-            370,
-            95,
-            96
+            248,
+            2,
+            47,
+            52
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.55,
           "registration": [
-            1269,
-            463,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1252,
-              376,
-              19,
-              11
-            ]
+            271,
+            54,
+            0.4133
           ]
         }
       ]
     },
     "laptop": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1062,
-            883,
-            98,
-            94
+            2,
+            61,
+            53,
+            51
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            1102,
-            969,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1084,
-              893,
-              19,
-              10
-            ]
+            25,
+            112,
+            0.4133
           ]
         }
       ]
     },
     "think": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1128,
-            373,
-            89,
-            94
+            57,
+            61,
+            45,
+            50
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.5,
           "registration": [
-            1163,
-            461,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1146,
-              380,
-              19,
-              10
-            ]
-          ],
-          "polygon": [
-            [
-              1128,
-              373
-            ],
-            [
-              1186,
-              373
-            ],
-            [
-              1191,
-              391
-            ],
-            [
-              1217,
-              401
-            ],
-            [
-              1217,
-              467
-            ],
-            [
-              1128,
-              467
-            ]
+            78,
+            111,
+            0.4133
           ]
         }
       ]
     },
     "held": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            453,
-            723,
-            99,
-            80
+            104,
+            61,
+            56,
+            47
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            494,
-            801,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              484,
-              729,
-              17,
-              9
-            ]
-          ],
-          "polygon": [
-            [
-              453,
-              723
-            ],
-            [
-              508,
-              723
-            ],
-            [
-              509,
-              741
-            ],
-            [
-              515,
-              752
-            ],
-            [
-              527,
-              764
-            ],
-            [
-              550,
-              768
-            ],
-            [
-              552,
-              803
-            ],
-            [
-              453,
-              803
-            ]
+            126,
+            108,
+            0.4133
           ]
         }
       ],
@@ -361,274 +210,154 @@
       "facing": -1
     },
     "air": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1010,
-            529,
-            93,
-            99
+            162,
+            61,
+            48,
+            61
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.33,
           "registration": [
-            1051,
-            626,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1035,
-              535,
-              18,
-              10
-            ]
+            183,
+            122,
+            0.4133
           ]
         }
       ]
     },
     "roll": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1220,
-            737,
-            101,
-            63
+            212,
+            61,
+            57,
+            33
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            1269,
-            799,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1231,
-              751,
-              13,
-              12
-            ]
-          ],
-          "polygon": [
-            [
-              1220,
-              737
-            ],
-            [
-              1264,
-              737
-            ],
-            [
-              1270,
-              742
-            ],
-            [
-              1298,
-              743
-            ],
-            [
-              1321,
-              746
-            ],
-            [
-              1321,
-              800
-            ],
-            [
-              1220,
-              800
-            ]
+            239,
+            94,
+            0.4133
           ]
         }
       ]
     },
     "land": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            578,
-            706,
-            98,
-            94
+            2,
+            124,
+            50,
+            48
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            626,
-            797,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              612,
-              725,
-              16,
-              10
-            ]
+            23,
+            172,
+            0.4133
           ]
         }
       ]
     },
     "hero": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            578,
-            706,
-            98,
-            94
+            2,
+            124,
+            50,
+            48
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            626,
-            797,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              612,
-              725,
-              16,
-              10
-            ]
+            23,
+            172,
+            0.4133
           ]
         }
       ]
     },
     "splat": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            544,
-            386,
-            116,
-            78
+            54,
+            124,
+            68,
+            43
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            584,
-            459,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              565,
-              394,
-              19,
-              12
-            ]
+            76,
+            167,
+            0.4133
           ]
         }
       ]
     },
     "cling": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            640,
             50,
-            66,
-            89
+            2,
+            34,
+            55
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            669,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              656,
-              55,
-              13,
-              8
-            ]
+            65,
+            57,
+            0.4133
           ]
         },
         {
           "crop": [
-            706,
-            50,
-            66,
-            89
+            86,
+            2,
+            36,
+            56
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            733,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              720,
-              55,
-              14,
-              8
-            ]
+            102,
+            58,
+            0.4133
           ]
         },
         {
           "crop": [
-            772,
-            50,
-            63,
-            89
+            124,
+            2,
+            37,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            799,
-            135,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              785,
-              54,
-              14,
-              8
-            ]
+            140,
+            59,
+            0.4133
           ]
         },
         {
           "crop": [
-            835,
-            50,
-            68,
-            89
+            163,
+            2,
+            36,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.3,
           "registration": [
-            864,
-            136,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              849,
-              55,
-              15,
-              8
-            ]
+            179,
+            59,
+            0.4133
           ]
         }
       ],
@@ -637,151 +366,59 @@
       "fps": 3
     },
     "stretch": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            343,
-            204,
-            78,
-            92
+            2,
+            2,
+            46,
+            55
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            382,
-            296,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              363,
-              210,
-              20,
-              11
-            ]
+            25,
+            57,
+            0.4133
           ]
         },
         {
           "crop": [
-            901,
-            366,
-            96,
-            101
+            124,
+            124,
+            50,
+            60
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            948,
-            463,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              920,
-              371,
-              19,
-              13
-            ]
-          ],
-          "polygon": [
-            [
-              901,
-              366
-            ],
-            [
-              962,
-              366
-            ],
-            [
-              966,
-              394
-            ],
-            [
-              997,
-              400
-            ],
-            [
-              997,
-              467
-            ],
-            [
-              901,
-              467
-            ]
+            149,
+            184,
+            0.4133
           ]
         },
         {
           "crop": [
-            901,
-            366,
-            96,
-            101
+            124,
+            124,
+            50,
+            60
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            948,
-            463,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              920,
-              371,
-              19,
-              13
-            ]
-          ],
-          "polygon": [
-            [
-              901,
-              366
-            ],
-            [
-              962,
-              366
-            ],
-            [
-              966,
-              394
-            ],
-            [
-              997,
-              400
-            ],
-            [
-              997,
-              467
-            ],
-            [
-              901,
-              467
-            ]
+            149,
+            184,
+            0.4133
           ]
         },
         {
           "crop": [
-            343,
-            204,
-            78,
-            92
+            2,
+            2,
+            46,
+            55
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            382,
-            296,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              363,
-              210,
-              20,
-              11
-            ]
+            25,
+            57,
+            0.4133
           ]
         }
       ],
@@ -789,125 +426,53 @@
       "loop": false
     },
     "perch": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            339,
-            372,
-            86,
-            96
+            176,
+            124,
+            48,
+            55
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            379,
-            454,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              366,
-              381,
-              15,
-              8
-            ]
+            198,
+            170,
+            0.4133
           ]
         },
         {
           "crop": [
-            432,
-            370,
-            102,
-            98
+            226,
+            124,
+            50,
+            59
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            482,
-            448,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              467,
-              375,
-              19,
-              11
-            ]
+            248,
+            171,
+            0.4133
           ]
         }
       ],
       "fps": 2
     },
     "peek": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            841,
-            719,
-            102,
-            79
+            2,
+            186,
+            61,
+            45
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.33,
           "registration": [
-            875,
-            793,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              861,
-              725,
-              17,
-              8
-            ]
-          ],
-          "polygon": [
-            [
-              841,
-              719
-            ],
-            [
-              943,
-              719
-            ],
-            [
-              943,
-              788
-            ],
-            [
-              917,
-              788
-            ],
-            [
-              905,
-              791
-            ],
-            [
-              888,
-              791
-            ],
-            [
-              888,
-              793
-            ],
-            [
-              847,
-              793
-            ],
-            [
-              847,
-              789
-            ],
-            [
-              841,
-              789
-            ]
+            22,
+            231,
+            0.4133
           ]
         }
       ],
@@ -915,56 +480,20 @@
       "facing": -1
     },
     "balance": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            901,
-            366,
-            96,
-            101
+            124,
+            124,
+            50,
+            60
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            948,
-            463,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              920,
-              371,
-              19,
-              13
-            ]
-          ],
-          "polygon": [
-            [
-              901,
-              366
-            ],
-            [
-              962,
-              366
-            ],
-            [
-              966,
-              394
-            ],
-            [
-              997,
-              400
-            ],
-            [
-              997,
-              467
-            ],
-            [
-              901,
-              467
-            ]
+            149,
+            184,
+            0.4133
           ]
         }
       ],
@@ -972,79 +501,33 @@
       "facing": 1
     },
     "stumble": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            730,
-            201,
-            85,
-            96
+            65,
+            186,
+            44,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            770,
-            294,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              751,
-              205,
-              20,
-              13
-            ]
-          ],
-          "polygon": [
-            [
-              730,
-              201
-            ],
-            [
-              785,
-              201
-            ],
-            [
-              789,
-              221
-            ],
-            [
-              815,
-              229
-            ],
-            [
-              815,
-              297
-            ],
-            [
-              730,
-              297
-            ]
+            86,
+            243,
+            0.4133
           ]
         },
         {
           "crop": [
-            578,
-            706,
-            98,
-            94
+            2,
+            124,
+            50,
+            48
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            626,
-            797,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              612,
-              725,
-              16,
-              10
-            ]
+            23,
+            172,
+            0.4133
           ]
         }
       ],
@@ -1052,166 +535,90 @@
       "loop": false
     },
     "hop": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            578,
-            706,
-            98,
-            94
+            2,
+            124,
+            50,
+            48
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.35,
           "registration": [
-            626,
-            797,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              612,
-              725,
-              16,
-              10
-            ]
+            23,
+            172,
+            0.4133
           ]
         }
       ]
     },
     "windowLeap": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            1010,
-            529,
-            93,
-            99
+            162,
+            61,
+            48,
+            61
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.33,
           "registration": [
-            1051,
-            626,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1035,
-              535,
-              18,
-              10
-            ]
+            183,
+            122,
+            0.4133
           ]
         }
       ]
     },
     "windowLand": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            890,
-            540,
-            115,
-            103
+            111,
+            186,
+            62,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.4,
           "registration": [
-            943,
-            643,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              933,
-              559,
-              18,
-              10
-            ]
+            143,
+            243,
+            0.4133
           ]
         }
       ]
     },
     "windowDrop": {
-      "src": "reference.png",
+      "src": "sprites.png",
       "height": 1,
       "frames": [
         {
           "crop": [
-            730,
-            201,
-            85,
-            96
+            65,
+            186,
+            44,
+            57
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.45,
           "registration": [
-            770,
-            294,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              751,
-              205,
-              20,
-              13
-            ]
-          ],
-          "polygon": [
-            [
-              730,
-              201
-            ],
-            [
-              785,
-              201
-            ],
-            [
-              789,
-              221
-            ],
-            [
-              815,
-              229
-            ],
-            [
-              815,
-              297
-            ],
-            [
-              730,
-              297
-            ]
+            86,
+            243,
+            0.4133
           ]
         },
         {
           "crop": [
-            1010,
-            529,
-            93,
-            99
+            162,
+            61,
+            48,
+            61
           ],
-          "matte": "paper-outline",
-          "sampleStep": 2.33,
           "registration": [
-            1051,
-            626,
-            0.62
-          ],
-          "paperHoles": [
-            [
-              1035,
-              535,
-              18,
-              10
-            ]
+            183,
+            122,
+            0.4133
           ]
         }
       ],

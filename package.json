@@ -16,7 +16,8 @@
     "skin:gemini": "node scripts/skins/gemini.mjs",
     "skin:gemini-star": "node scripts/skins/sdf.mjs gemini-star",
     "skin:knotty": "node scripts/skins/sdf.mjs knotty",
-    "skin:mini-whale": "node scripts/skins/mini-whale.mjs"
+    "skin:mini-whale": "node scripts/skins/mini-whale.mjs",
+    "skin:blue-whale": "node scripts/skins/blue-whale.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.2"
