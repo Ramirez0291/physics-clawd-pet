@@ -59,7 +59,7 @@ Clawd 从高处掉下来，有时会撑开降落伞慢慢飘。也有掏错的�
 
 **小助手**也在右键菜单里。待办可以设截止时间，日历可以填 iCal 订阅链接或导入 `.ics`。默认按键鼠活动算，连续用电脑 45 分钟会提醒休息，也可以开整点报时。提醒会从桌宠头顶冒出来，等你点一下。
 
-菜单和小助手跟随系统语言，有中、日、英三种。切到日文，Clawd 会讲诡异的关西腔？调教面板目前是中文。
+界面有七种语言：简体中文、繁體中文（台灣）、日本語、English、Français、한국어、Español。默认跟随系统，想换就去托盘菜单的“语言 / Language”，或者小助手右下角、调教面板的“更多”里选，马上生效。切到日文，Clawd 会讲诡异的关西腔？
 
 ### AI 联动
 
@@ -131,7 +131,7 @@ Right-click the tray or menu bar icon to **switch characters, change size or bri
 
 Open **Assistant** from the same menu for to-dos with due dates, iCal subscriptions or local `.ics` files, hourly chimes and break reminders. By default, the break timer counts 45 minutes of keyboard and mouse use. Reminders wait in a bubble above the pet until you respond.
 
-Menus and Assistant follow your system language in Chinese, Japanese or English. Clawd speaks Kansai dialect in Japanese. The tuning panel is currently in Chinese.
+The whole app comes in seven languages: English, 简体中文, 繁體中文（台灣）, 日本語, Français, 한국어 and Español. It follows your system language by default. To switch, use Language in the tray menu, the bottom-right corner of the Assistant, or More in the tuning panel; it takes effect right away. Clawd speaks Kansai dialect in Japanese.
 
 ### AI integration
 

@@ -17,8 +17,10 @@ mod input;
 mod lang;
 mod platform;
 mod startup;
+mod texts;
 mod watcher;
 
+use texts::texts;
 use watcher::{DeskState, Shared, OVERLAY};
 
 const DEBUG: &str = "debug";
@@ -105,107 +107,6 @@ fn create_overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(win)
 }
 
-/// 托盘菜单和窗口标题的文字：系统界面语言是中文 / 日文就用中文 / 日文，否则英文
-struct Texts {
-    debug_title: &'static str,
-    debug: &'static str,
-    assistant_title: &'static str,
-    assistant: &'static str,
-    pick_ics: &'static str,
-    ics_filter: &'static str,
-    /// 下面三个里的 {name} 换成当前形象的名字
-    reset: &'static str,
-    dismiss_extras: &'static str,
-    hide: &'static str,
-    show: &'static str,
-    character: &'static str,
-    creatures: &'static str,
-    humanoids: &'static str,
-    size: &'static str,
-    bigger: &'static str,
-    smaller: &'static str,
-    /// 与 SIZE_PRESETS 一一对应
-    presets: [&'static str; 4],
-    /// 只在要用户授权的平台（macOS）出现
-    avoid_input: &'static str,
-    quit: &'static str,
-}
-
-const ZH: Texts = Texts {
-    debug_title: "Clawd 调教面板",
-    debug: "调教面板",
-    assistant_title: "Clawd 小助手",
-    assistant: "小助手（待办 / 日历 / 提醒）",
-    pick_ics: "选择日历文件",
-    ics_filter: "iCalendar 日历 (*.ics)",
-    reset: "把 {name} 叫回来",
-    dismiss_extras: "送回搭档与分身",
-    hide: "隐藏 {name}",
-    show: "显示 {name}",
-    character: "形象",
-    creatures: "宠物角色",
-    humanoids: "拟人角色",
-    size: "大小",
-    bigger: "放大",
-    smaller: "缩小",
-    presets: ["小", "中（默认）", "大", "特大"],
-    avoid_input: "避开正在输入的文本框…",
-    quit: "退出",
-};
-
-const EN: Texts = Texts {
-    debug_title: "Clawd Tuning Panel",
-    debug: "Tuning panel",
-    assistant_title: "Clawd Assistant",
-    assistant: "Assistant (to-dos / calendar / reminders)",
-    pick_ics: "Choose a calendar file",
-    ics_filter: "iCalendar (*.ics)",
-    reset: "Bring {name} back",
-    dismiss_extras: "Dismiss partners & minis",
-    hide: "Hide {name}",
-    show: "Show {name}",
-    character: "Character",
-    creatures: "Pets",
-    humanoids: "Humanoid characters",
-    size: "Size",
-    bigger: "Bigger",
-    smaller: "Smaller",
-    presets: ["Small", "Medium (default)", "Large", "Extra large"],
-    avoid_input: "Avoid the text box I'm typing in…",
-    quit: "Quit",
-};
-
-// 大阪の蟹：宠物说的话是关西腔，菜单是普通的礼貌体
-const JA: Texts = Texts {
-    debug_title: "Clawd 調整パネル",
-    debug: "調整パネル",
-    assistant_title: "Clawd アシスタント",
-    assistant: "アシスタント（ToDo / カレンダー / 通知）",
-    pick_ics: "カレンダーファイルを選択",
-    ics_filter: "iCalendar (*.ics)",
-    reset: "{name}を呼び戻す",
-    dismiss_extras: "相棒とミニを帰す",
-    hide: "{name}を隠す",
-    show: "{name}を表示",
-    character: "キャラクター",
-    creatures: "ペット",
-    humanoids: "人型キャラクター",
-    size: "サイズ",
-    bigger: "大きく",
-    smaller: "小さく",
-    presets: ["小", "中（標準）", "大", "特大"],
-    avoid_input: "入力中のテキスト欄を避ける…",
-    quit: "終了",
-};
-
-fn texts() -> &'static Texts {
-    match lang::lang() {
-        lang::Lang::Zh => &ZH,
-        lang::Lang::Ja => &JA,
-        lang::Lang::En => &EN,
-    }
-}
-
 fn show_debug(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window(DEBUG) {
         w.unminimize()?;
@@ -273,6 +174,67 @@ fn save_tuning(app: AppHandle, tuning: serde_json::Value) -> Result<String, Stri
     let path = config_path(&app, "tuning.json")?;
     save_json(&path, &tuning)?;
     Ok(path.display().to_string())
+}
+
+// ---------- 语言 ----------
+
+const LANGUAGE_FILE: &str = "language.json";
+
+/// 发给网页的语言状态：用户的选择（"auto" 或语言代码）和实际用的语言
+#[derive(Clone, serde::Serialize)]
+struct Language {
+    setting: &'static str,
+    lang: &'static str,
+}
+
+impl Language {
+    fn current() -> Self {
+        Self { setting: lang::setting_code(lang::choice()), lang: lang::lang().code() }
+    }
+}
+
+/// 读上次选的语言；没选过、文件坏了都跟随系统
+fn load_language(app: &AppHandle) {
+    match config_path(app, LANGUAGE_FILE).and_then(|p| load_json(&p)) {
+        Ok(v) => {
+            let saved = v.as_ref().and_then(|v| v["language"].as_str()).and_then(lang::parse_setting);
+            lang::set_choice(saved.flatten());
+        }
+        Err(e) => {
+            let _ = startup::log(&format!("Load language: {e}"));
+        }
+    }
+}
+
+#[tauri::command]
+fn get_language() -> Language {
+    Language::current()
+}
+
+/// 存下选择，托盘菜单、开着的窗口马上换过去
+#[tauri::command]
+fn set_language(app: AppHandle, language: String) -> Result<(), String> {
+    let choice = lang::parse_setting(&language).ok_or_else(|| format!("Unknown language: {language}"))?;
+    save_json(&config_path(&app, LANGUAGE_FILE)?, &serde_json::json!({ "language": language }))?;
+    lang::set_choice(choice);
+    app.emit("language", Language::current()).map_err(|e| e.to_string())?;
+    relabel(&app).map_err(|e| e.to_string())
+}
+
+/// 托盘菜单和窗口标题换成当前语言（形象子菜单由覆盖层收到 "language" 后重发）
+fn relabel(app: &AppHandle) -> tauri::Result<()> {
+    let t = texts();
+    for (label, title) in [(DEBUG, t.debug_title), (ASSISTANT, t.assistant_title)] {
+        if let Some(w) = app.get_webview_window(label) {
+            w.set_title(title)?;
+        }
+    }
+    if let Some(items) = app.try_state::<TrayItems>() {
+        items.set_texts(t)?;
+        let hidden = app.state::<Shared>().lock().unwrap().manual_hidden;
+        items.sync_labels(app, hidden)?;
+    }
+    Ok(())
 }
 
 // ---------- 小助手 ----------
@@ -493,8 +455,19 @@ fn desk_set_view_scale(state: State<Shared>, dpr: f64, resync: bool) {
     }
 }
 
-/// 托盘菜单里要随形象/状态改文字的几项
+/// 托盘菜单里要随语言/形象/状态改文字的各项
 struct TrayItems {
+    assistant: MenuItem<tauri::Wry>,
+    debug: MenuItem<tauri::Wry>,
+    dismiss_extras: MenuItem<tauri::Wry>,
+    size: Submenu<tauri::Wry>,
+    bigger: MenuItem<tauri::Wry>,
+    smaller: MenuItem<tauri::Wry>,
+    presets: Vec<MenuItem<tauri::Wry>>,
+    language: Submenu<tauri::Wry>,
+    /// 第一项是"跟随系统"，其余和 Lang::ALL 一一对应
+    languages: Vec<CheckMenuItem<tauri::Wry>>,
+    quit: MenuItem<tauri::Wry>,
     reset: MenuItem<tauri::Wry>,
     hide: MenuItem<tauri::Wry>,
     skins: Submenu<tauri::Wry>,
@@ -505,6 +478,36 @@ struct TrayItems {
 }
 
 impl TrayItems {
+    fn set_texts(&self, t: &texts::Texts) -> tauri::Result<()> {
+        self.assistant.set_text(t.assistant)?;
+        self.debug.set_text(t.debug)?;
+        self.dismiss_extras.set_text(t.dismiss_extras)?;
+        self.skins.set_text(t.character)?;
+        self.size.set_text(t.size)?;
+        self.bigger.set_text(t.bigger)?;
+        self.smaller.set_text(t.smaller)?;
+        for (item, label) in self.presets.iter().zip(t.presets) {
+            item.set_text(label)?;
+        }
+        self.language.set_text(t.language)?;
+        self.languages[0].set_text(t.language_auto)?;
+        if let Some(input) = &self.input {
+            input.set_text(t.avoid_input)?;
+        }
+        self.quit.set_text(t.quit)?;
+        self.sync_language()
+    }
+
+    /// 点菜单时勾会自己翻转，所以每次都按实际的选择重设一遍
+    fn sync_language(&self) -> tauri::Result<()> {
+        let current = lang::choice();
+        let choices = std::iter::once(None).chain(lang::Lang::ALL.map(Some));
+        for (item, choice) in self.languages.iter().zip(choices) {
+            item.set_checked(choice == current)?;
+        }
+        Ok(())
+    }
+
     fn sync_labels(&self, app: &AppHandle, hidden: bool) -> tauri::Result<()> {
         let t = texts();
         let name = self.name.lock().unwrap().clone();
@@ -580,24 +583,55 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let hide = MenuItem::with_id(app, "hide", t.hide.replace("{name}", name), true, None::<&str>)?;
     let skins = Submenu::with_id(app, "skins", t.character, true)?;
     let size = Submenu::with_id(app, "size", t.size, true)?;
-    size.append(&MenuItem::with_id(app, "size+", t.bigger, true, None::<&str>)?)?;
-    size.append(&MenuItem::with_id(app, "size-", t.smaller, true, None::<&str>)?)?;
-    size.append(&PredefinedMenuItem::separator(app)?)?;
+    let bigger = MenuItem::with_id(app, "size+", t.bigger, true, None::<&str>)?;
+    let smaller = MenuItem::with_id(app, "size-", t.smaller, true, None::<&str>)?;
+    size.append_items(&[&bigger, &smaller, &PredefinedMenuItem::separator(app)?])?;
+    let mut presets = Vec::new();
     for (label, scale) in t.presets.iter().zip(SIZE_PRESETS) {
-        size.append(&MenuItem::with_id(app, format!("size:{scale}"), *label, true, None::<&str>)?)?;
+        let item = MenuItem::with_id(app, format!("size:{scale}"), *label, true, None::<&str>)?;
+        size.append(&item)?;
+        presets.push(item);
+    }
+    let language = Submenu::with_id(app, "language", t.language, true)?;
+    let mut languages = Vec::new();
+    let names = std::iter::once((None, t.language_auto)).chain(lang::Lang::ALL.map(|l| (Some(l), l.name())));
+    for (choice, label) in names {
+        let id = format!("lang:{}", lang::setting_code(choice));
+        let item = CheckMenuItem::with_id(app, id, label, true, choice == lang::choice(), None::<&str>)?;
+        language.append(&item)?;
+        if choice.is_none() {
+            language.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        languages.push(item);
     }
     let input = platform::input_permission()
         .map(|granted| CheckMenuItem::with_id(app, "input", t.avoid_input, true, granted, None::<&str>))
         .transpose()?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&assistant, &debug, &reset, &dismiss_extras, &hide, &skins, &size];
+    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&assistant, &debug, &reset, &dismiss_extras, &hide, &skins, &size, &language];
     if let Some(input) = &input {
         items.push(input);
     }
     items.extend([&sep as &dyn IsMenuItem<tauri::Wry>, &quit]);
     let menu = Menu::with_items(app, &items)?;
-    app.manage(TrayItems { reset, hide, skins, input, name: Mutex::new(name.into()) });
+    app.manage(TrayItems {
+        assistant,
+        debug,
+        dismiss_extras,
+        size,
+        bigger,
+        smaller,
+        presets,
+        language,
+        languages,
+        quit,
+        reset,
+        hide,
+        skins,
+        input,
+        name: Mutex::new(name.into()),
+    });
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip(name)
@@ -644,6 +678,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 } else if let Some(skin) = id.strip_prefix("skin:") {
                     // 覆盖层换好后会调 tray_set_skins 更新勾选
                     let _ = app.emit("pet-skin", serde_json::json!({ "id": skin }));
+                } else if let Some(code) = id.strip_prefix("lang:") {
+                    if let Err(e) = set_language(app.clone(), code.into()) {
+                        let _ = startup::log(&format!("Set language: {e}"));
+                        let _ = app.state::<TrayItems>().sync_language();
+                    }
                 }
             }
         })
@@ -706,11 +745,15 @@ fn check_tray_registration(app: AppHandle) {
 
 #[cfg(windows)]
 fn report_tray_problem(error: &str) {
-    let hint = lang::tr(
-        "右键点击桌宠，可以打开调教面板。",
-        "デスクトップペットを右クリックすると調整パネルが開きます。",
-        "Right-click the pet to open the tuning panel.",
-    );
+    let hint = lang::tr(lang::By {
+            zh_cn: "右键点击桌宠，可以打开调教面板。",
+            zh_tw: "在桌寵上按右鍵，可以打開調教面板。",
+            en: "Right-click the pet to open the tuning panel.",
+            ja: "デスクトップペットを右クリックすると調整パネルが開きます。",
+            ko: "펫을 오른쪽 클릭하면 조정 패널이 열립니다.",
+            fr: "Clic droit sur le personnage pour ouvrir les réglages.",
+            es: "Haz clic derecho en la mascota para abrir los ajustes.",
+        });
     startup::report(&format!("{error}\n\n{hint}"));
 }
 
@@ -725,6 +768,8 @@ fn refresh_hook(name: &str, status: claude::HookStatus, install: impl FnOnce(boo
 }
 
 fn setup_app(handle: &AppHandle) -> Result<(), String> {
+    // 先定语言：后面的错误提示和托盘菜单都要用
+    load_language(handle);
     let token = BridgeToken(config_path(handle, "claude-bridge.json").and_then(|path| bridge_token(&path)));
     let bridge = claude::Bridge::new(token.get().unwrap_or_default().to_string());
     match token.get() {
@@ -775,6 +820,8 @@ pub fn run() {
             load_tuning,
             save_tuning,
             open_debug,
+            get_language,
+            set_language,
             desk_set_hits,
             desk_set_dragging,
             desk_set_carrier,

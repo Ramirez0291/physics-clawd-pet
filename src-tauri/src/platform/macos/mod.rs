@@ -13,7 +13,7 @@ use tauri::image::Image;
 use tauri::{ActivationPolicy, Manager, WebviewWindow};
 
 use crate::desktop::Rect;
-use crate::lang::Lang;
+use crate::lang::{from_tag, Lang};
 
 pub use assist::{decode_system_codepage, http_get, idle_ms, pick_ics};
 pub use desktop::{
@@ -143,7 +143,7 @@ pub fn tray_template_icon() -> Option<Image<'static>> {
     Some(Image::new_owned(rgba, w, h))
 }
 
-/// 系统设置里"首选语言"的第一个。网页里的 navigator.language 也是从这儿来的，两边一致。
+/// 系统设置里"首选语言"的第一个。
 /// （图形界面启动的程序没有 LANG 环境变量，不能看它。）
 pub fn ui_language() -> Lang {
     let first = CFLocale::preferred_languages()
@@ -152,15 +152,6 @@ pub fn ui_language() -> Lang {
         .map(|tag| tag.to_string())
         .unwrap_or_default();
     from_tag(&first)
-}
-
-/// "zh-Hans-CN"、"ja-JP"、"en-US" 这种语言标签：只看主语言（简体繁体都算中文）
-fn from_tag(tag: &str) -> Lang {
-    match tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
-        "zh" => Lang::Zh,
-        "ja" => Lang::Ja,
-        _ => Lang::En,
-    }
 }
 
 /// 本进程往上的祖先进程（父、祖父……），用来找是哪个窗口在跑 Claude Code
@@ -197,17 +188,6 @@ fn parent_pid(pid: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn language_tag_maps_primary_language() {
-        assert_eq!(from_tag("ja-JP"), Lang::Ja);
-        assert_eq!(from_tag("zh-Hans-CN"), Lang::Zh);
-        assert_eq!(from_tag("zh-Hant-TW"), Lang::Zh);
-        assert_eq!(from_tag("zh_CN"), Lang::Zh);
-        assert_eq!(from_tag("en-US"), Lang::En);
-        assert_eq!(from_tag("ko-KR"), Lang::En); // 韩文归到英文
-        assert_eq!(from_tag(""), Lang::En);
-    }
 
     #[test]
     fn tray_icon_is_a_pixel_aligned_silhouette() {

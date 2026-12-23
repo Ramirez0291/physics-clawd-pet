@@ -1,11 +1,6 @@
 /* 调教面板。共用的颜色、控件和网格在 ui/base.css。 */
 @import '../ui/base.css';
 
-/* 这个面板的文字固定是简体中文，不跟系统语言换字体 */
-:root, :root:lang(ja), :root:lang(en) {
-  --font-sans: 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
-}
-
 /* ---------- 三段结构 ---------- */
 
 header, footer { flex: none; padding: var(--space-3) var(--space-4); }
@@ -35,7 +30,7 @@ button.quiet:hover:not(:disabled) { color: var(--amber); }
   gap: var(--space-1);
 }
 .sig-bar::before {
-  content: '[绝活]';
+  content: '[' attr(data-tag) ']';
   margin-right: var(--space-1);
   font: var(--type-label);
   color: var(--amber);

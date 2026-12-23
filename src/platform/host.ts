@@ -4,15 +4,7 @@
 import type { Vec2 } from '../engine/math';
 import type { Bounds, Platform } from '../engine/pet';
 import type { Display } from '../engine/world';
-import { pick } from '../assistant/i18n';
-
-/** 只在浏览器预览里会看到的提示 */
-const PREVIEW_NO_LINK = () =>
-  pick({
-    zh: '浏览器预览里不能联动 Claude Code / Codex / DeepSeek Harness / Antigravity',
-    ja: 'ブラウザのプレビューではClaude Code / Codex / DeepSeek Harness / Antigravityと連携できません',
-    en: 'Claude Code / Codex / DeepSeek Harness / Antigravity linking is not available in the browser preview',
-  });
+import { type Lang, type LangSetting, M, applyLang, isLang, systemLang } from '../i18n';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -43,6 +35,57 @@ export async function createBus(): Promise<Bus> {
   };
 }
 
+// ---------- 语言 ----------
+
+const LS_LANG = 'clawd-pet:lang';
+
+interface LangState {
+  setting: LangSetting;
+  lang: Lang;
+}
+
+const previewLang = (setting: unknown): LangState =>
+  isLang(setting) ? { setting, lang: setting } : { setting: 'auto', lang: systemLang() };
+
+async function loadLang(): Promise<LangState> {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<LangState>('get_language').catch(() => previewLang('auto'));
+  }
+  try {
+    return previewLang(localStorage.getItem(LS_LANG));
+  } catch {
+    return previewLang('auto');
+  }
+}
+
+/** 每个页面启动时先调一次：换成用户选的语言，之后在哪个窗口（或托盘）改了都会跟着变 */
+export async function syncLang(bus: Bus): Promise<void> {
+  let changed = false;
+  bus.on('language', (s: LangState) => {
+    changed = true;
+    applyLang(s.lang, s.setting);
+  });
+  const s = await loadLang();
+  // 读的时候正好有人改了：以改的为准
+  if (!changed) applyLang(s.lang, s.setting);
+}
+
+/** 存下选择并通知所有窗口（包括自己） */
+export async function saveLang(setting: LangSetting): Promise<void> {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('set_language', { language: setting });
+    return;
+  }
+  localStorage.setItem(LS_LANG, setting);
+  const ch = new BroadcastChannel('clawd-pet');
+  ch.postMessage({ event: 'language', payload: previewLang(setting) });
+  ch.close();
+}
+
+// ---------- 参数 ----------
+
 const LS_KEY = 'clawd-pet:tuning';
 
 export async function loadTuning(): Promise<Record<string, unknown> | null> {
@@ -65,7 +108,7 @@ export async function saveTuning(tuning: object): Promise<string> {
     return invoke<string>('save_tuning', { tuning });
   }
   localStorage.setItem(LS_KEY, JSON.stringify(tuning));
-  return pick({ zh: '浏览器 localStorage', ja: 'ブラウザの localStorage', en: 'browser localStorage' });
+  return M.preview.storage;
 }
 
 export async function openDebugPanel() {
@@ -148,13 +191,7 @@ export async function readTextFile(path: string): Promise<string> {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<string>('read_text_file', { path });
   }
-  throw new Error(
-    pick({
-      zh: '浏览器预览里读不了本地文件',
-      ja: 'ブラウザのプレビューではローカルファイルを読めません',
-      en: 'Local files cannot be read in the browser preview',
-    }),
-  );
+  throw new Error(M.preview.noFile);
 }
 
 // ---------- Claude Code 联动 ----------
@@ -171,7 +208,7 @@ export async function ccStatus(): Promise<CcStatus> {
     return {
       hooks: { installed: false, permission: false, current: true, settings_path: '~/.claude/settings.json', error: null },
       port: 0,
-      bridge_error: PREVIEW_NO_LINK(),
+      bridge_error: M.preview.noLink,
       last_event: 0,
     };
   }
@@ -181,7 +218,7 @@ export async function ccStatus(): Promise<CcStatus> {
 
 /** 往 ~/.claude/settings.json 装上（或者更新）hooks。permission：是否在气泡上批准权限请求 */
 export async function ccInstall(permission: boolean): Promise<void> {
-  if (!isTauri) throw new Error(PREVIEW_NO_LINK());
+  if (!isTauri) throw new Error(M.preview.noLink);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('cc_install', { permission });
 }
@@ -202,7 +239,7 @@ export async function codexStatus(): Promise<CcStatus> {
 }
 
 export async function codexInstall(permission: boolean): Promise<void> {
-  if (!isTauri) throw new Error(PREVIEW_NO_LINK());
+  if (!isTauri) throw new Error(M.preview.noLink);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('codex_install', { permission });
 }
@@ -224,7 +261,7 @@ export async function dshStatus(): Promise<CcStatus> {
 
 /** 把桌宠插件装进 DeepSeek Harness（~/.dsh/cordis.patch.yml） */
 export async function dshInstall(permission: boolean): Promise<void> {
-  if (!isTauri) throw new Error(PREVIEW_NO_LINK());
+  if (!isTauri) throw new Error(M.preview.noLink);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('dsh_install', { permission });
 }
@@ -246,7 +283,7 @@ export async function agyStatus(): Promise<CcStatus> {
 
 /** 往 Antigravity 的全局 hooks（~/.gemini/config/hooks.json）里装上桌宠 */
 export async function agyInstall(permission: boolean): Promise<void> {
-  if (!isTauri) throw new Error(PREVIEW_NO_LINK());
+  if (!isTauri) throw new Error(M.preview.noLink);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('agy_install', { permission });
 }

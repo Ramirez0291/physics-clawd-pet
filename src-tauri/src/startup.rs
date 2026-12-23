@@ -18,15 +18,39 @@ pub fn report(message: &str) {
     let log = log(message);
     #[cfg(windows)]
     {
-        use crate::lang::tr;
-        let title = tr("Clawd Pet 启动问题", "Clawd Pet の起動時エラー", "Clawd Pet startup problem");
+        use crate::lang::{tr, By};
+        let title = tr(By {
+            zh_cn: "Clawd Pet 启动问题",
+            zh_tw: "Clawd Pet 啟動問題",
+            en: "Clawd Pet startup problem",
+            ja: "Clawd Pet の起動時エラー",
+            ko: "Clawd Pet 시작 오류",
+            fr: "Problème au démarrage de Clawd Pet",
+            es: "Problema al iniciar Clawd Pet",
+        });
         let detail = match log {
             Ok(path) => {
-                let label = tr("诊断日志", "診断ログ", "Diagnostic log");
+                let label = tr(By {
+                    zh_cn: "诊断日志",
+                    zh_tw: "診斷記錄",
+                    en: "Diagnostic log",
+                    ja: "診断ログ",
+                    ko: "진단 로그",
+                    fr: "Journal de diagnostic",
+                    es: "Registro de diagnóstico",
+                });
                 format!("{label}\n{}", path.display())
             }
             Err(e) => {
-                let label = tr("无法写入诊断日志", "診断ログを書き込めません", "Could not write the diagnostic log");
+                let label = tr(By {
+                    zh_cn: "无法写入诊断日志",
+                    zh_tw: "無法寫入診斷記錄",
+                    en: "Could not write the diagnostic log",
+                    ja: "診断ログを書き込めません",
+                    ko: "진단 로그를 쓸 수 없습니다",
+                    fr: "Impossible d'écrire le journal de diagnostic",
+                    es: "No se pudo escribir el registro de diagnóstico",
+                });
                 format!("{label}\n{e}")
             }
         };

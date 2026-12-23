@@ -172,5 +172,7 @@ section { display: flex; flex-direction: column; gap: var(--space-2); }
 .hint:empty { display: none; }
 .cc-state { line-height: 20px; }
 
-.note { flex: none; font: var(--type-note); color: var(--note); overflow-wrap: anywhere; }
-.note:not(:empty) { padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--line); }
+/* 页脚：左边是临时提示，右边选语言 */
+footer { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--line); }
+.note { flex: 1; min-width: 0; font: var(--type-note); color: var(--note); overflow-wrap: anywhere; }
+#language { flex: none; width: auto; height: 24px; font: var(--type-note); }

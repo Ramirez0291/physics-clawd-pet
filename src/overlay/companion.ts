@@ -3,10 +3,10 @@
 
 import { CalendarCache, type SourceStatus } from '../assistant/calendar';
 import type { CalEvent } from '../assistant/ical';
-import { T, dayLabel, hhmm } from '../assistant/i18n';
 import { type AssistantData, DEFAULT_ASSISTANT, dueTime, sanitizeAssistant, toDue } from '../assistant/model';
 import { type Reminder, Scheduler } from '../assistant/scheduler';
 import type { Pet } from '../engine/pet';
+import { T, dayLabel, hhmm } from '../i18n';
 import { type Bus, idleMs, loadAssistant, saveAssistant } from '../platform/host';
 import type { BubbleButton, Bubbles } from './bubbles';
 
@@ -32,6 +32,8 @@ export class Companion {
   private scheduler = new Scheduler(Date.now());
   private calendar = new CalendarCache();
   private ticking = false;
+  /** 休息提醒的几套说法轮着来 */
+  private restTurn = 0;
   /** 数据变了（包括别的窗口改的）时回调 */
   onData: (d: AssistantData) => void = () => {};
 
@@ -154,18 +156,23 @@ export class Companion {
   private content(r: Reminder): { title: string; body: string; buttons: BubbleButton[]; hideAfter: number } {
     const now = Date.now();
     switch (r.kind) {
-      case 'chime':
-        return { title: T.chimeTitle(r.hour), body: T.chimeBody(r.hour), buttons: [], hideAfter: CHIME_SHOW_MS };
-      case 'rest':
+      case 'chime': {
+        const [title, body] = T.chime[r.hour];
+        return { title, body, buttons: [], hideAfter: CHIME_SHOW_MS };
+      }
+      case 'rest': {
+        const lines = T.rest(r.workedMin);
+        const [title, body] = lines[this.restTurn++ % lines.length];
         return {
-          title: T.restTitle,
-          body: T.restBody(r.workedMin),
+          title,
+          body,
           buttons: [
             { label: T.restOk, primary: true, run: () => {} },
             { label: T.restLater, run: () => {} },
           ],
           hideAfter: REST_SHOW_MS,
         };
+      }
       case 'event': {
         const e = r.event;
         const name = e.title || T.untitled;

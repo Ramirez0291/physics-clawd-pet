@@ -1,7 +1,7 @@
 // 宠物头顶的对话气泡：排队、按优先级抢占、跟着宠物走、给原生侧报可点击区域。
 // 谁都可以往里发：小助手的提醒、Claude Code 的权限请求……
 
-import { T } from '../assistant/i18n';
+import { T } from '../i18n';
 import type { Bounds, Pet } from '../engine/pet';
 import type { HitRect } from '../platform/host';
 

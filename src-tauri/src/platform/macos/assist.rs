@@ -14,7 +14,7 @@ use objc2_foundation::{
 };
 
 use crate::assist::{bad_url, cannot_reach, http_status, net_error, too_large, unsupported_scheme, NetError, MAX_BODY};
-use crate::lang::{lang, Lang};
+use crate::lang::{system_lang, Lang};
 
 /// 距离上一次键盘/鼠标操作多少毫秒（整个系统的，不只是本程序）。不需要任何权限。
 pub fn idle_ms() -> u64 {
@@ -94,12 +94,15 @@ fn url_error(domain: &str, code: i64) -> NetError {
 }
 
 /// 不是合法 UTF-8 的文本，按老软件最可能用的编码严格解码，有非法字节返回 None。
-/// macOS 没有"系统代码页"，就按界面语言挑，和同语言的 Windows 一样：日文 Shift_JIS（CP932）、中文 GB18030、其他 CP1252。
+/// macOS 没有"系统代码页"，就按系统语言挑（不是用户在这里选的界面语言），和同语言的 Windows 一样：
+/// 日文 Shift_JIS（CP932）、简体 GB18030、繁体 Big5（CP950）、韩文 CP949、其他 CP1252。
 pub fn decode_system_codepage(bytes: &[u8]) -> Option<String> {
-    let encoding = match lang() {
+    let encoding = match system_lang() {
         Lang::Ja => CFStringEncodings::DOSJapanese.0 as CFStringEncoding,
-        Lang::Zh => CFStringEncodings::GB_18030_2000.0 as CFStringEncoding,
-        Lang::En => CFStringBuiltInEncodings::EncodingWindowsLatin1.0,
+        Lang::ZhCn => CFStringEncodings::GB_18030_2000.0 as CFStringEncoding,
+        Lang::ZhTw => CFStringEncodings::DOSChineseTrad.0 as CFStringEncoding,
+        Lang::Ko => CFStringEncodings::DOSKorean.0 as CFStringEncoding,
+        Lang::En | Lang::Fr | Lang::Es => CFStringBuiltInEncodings::EncodingWindowsLatin1.0,
     };
     decode_with(bytes, encoding)
 }

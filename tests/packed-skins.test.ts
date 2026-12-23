@@ -38,3 +38,27 @@ it('发布包只带用到的图，保留蒙版、补色采样和跨图集的动�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('索引色的像素图集无损打包，颜色一格不差', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'packed-pixels-'));
+  try {
+    const size = 16, colors = [[16, 22, 74, 255], [255, 230, 211, 255], [108, 180, 232, 255], [0, 0, 0, 0]];
+    const raw = Buffer.from(Array.from({ length: size * size }, (_, i) => colors[(i * 7 + Math.floor(i / size)) % 4]).flat());
+    await writeFile(join(root, 'pixels.png'), await sharp(raw, { raw: { width: size, height: size, channels: 4 } }).png({ palette: true }).toBuffer());
+    await writeFile(join(root, 'skin.json'), JSON.stringify({
+      id: 'pet', render: 'sprite', parts: [{ image: { src: 'pixels.png', crop: [0, 0, size, size] } }],
+    }));
+    await writeFile(join(root, 'entry.js'), "console.log(import.meta.glob('./*.png', { eager: true, query: '?skin-texture&url', import: 'default' }));");
+    await build({
+      root, configFile: false, logLevel: 'silent', plugins: [packSkinTextures()],
+      build: { assetsInlineLimit: 0, rollupOptions: { input: join(root, 'entry.js'), output: { assetFileNames: 'images/[name][extname]' } } },
+    });
+    const packed = await sharp(await readFile(join(root, 'dist/images/pet-pixels.webp'))).ensureAlpha().raw().toBuffer();
+    for (let i = 0; i < raw.length; i += 4) {
+      expect(packed[i + 3]).toBe(raw[i + 3]);
+      if (raw[i + 3]) expect([...packed.subarray(i, i + 3)]).toEqual([...raw.subarray(i, i + 3)]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

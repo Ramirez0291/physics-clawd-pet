@@ -2,75 +2,53 @@ import {
   DEFAULT_TUNING,
   PARAM_DEFS,
   type ParamDef,
+  type ParamGroup,
   type Tuning,
   type TuningKey,
   mergeTuning,
 } from '../engine/params';
+import { M, P, fillPage, onLang, paramHint, paramLabel, skinName } from '../i18n';
+import { bindLangSelect } from '../i18n/select';
 import type { Telemetry } from '../overlay/main';
-import { type SkinInfo, createBus, isTauri, loadTuning, openAssistantPanel, saveTuning } from '../platform/host';
+import { type SkinInfo, createBus, isTauri, loadTuning, openAssistantPanel, saveTuning, syncLang } from '../platform/host';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const MODE_NAMES: Record<string, string> = {
-  idle: '发呆',
-  walk: '走路',
-  held: '被拎着',
-  air: '飞行',
-  land: '落地',
-  roll: '翻滚',
-  hero: '英雄落地',
-  splat: '脸着地',
-  cling: '贴墙',
-  petted: '被摸摸',
-  laptop: '敲代码',
-  stocks: '炒股',
-  coin: '吃TOKEN',
-  read: '读书',
-  write: '写字',
-  guard: '举盾',
-  think: '思考',
-  perch: '坐标题栏',
-  peek: '边缘探头',
-  hop: '跳窗蓄力',
-  banana: '掏大香蕉',
-  alchemy: '搓原子周期表',
-  scroll: '百万长卷',
-  mcp: '撒全家桶',
-  ponder: '84s憋大招',
-  dive: '深度求索',
-  spout: '喷水柱',
-  shove: '挤下窗台',
-  pout: '吃醋跺脚',
-  highFive: '跃起击掌',
-  gossip: '吃瓜指点',
-  carry: '抱卷跑腿',
-  chime: '报时',
-  stretch: '伸懒腰',
-  sign: '举牌子',
-  zap: '被电',
-  knock: '跺脚',
-  sweep: '扫地',
-  clip: '播片',
-  magic: '魔法',
+const modeName = (mode: string) => P.modes[mode] ?? mode;
+const actName = (act: string) => P.acts[act] ?? modeName(act);
+
+/** 专属绝活：当前形象会的才显示，并同步到顶部快捷栏 */
+const SPECIAL_ACTS = ['banana', 'alchemy', 'scroll', 'mcp', 'ponder', 'dive', 'spout', 'guard'];
+
+/** 没列出来的分组都在"物理"里 */
+const GROUP_VIEW: Partial<Record<ParamGroup, string>> = {
+  behavior: 'behavior',
+  antics: 'behavior',
+  nap: 'behavior',
+  avoid: 'behavior',
+  look: 'appearance',
+  debug: 'appearance',
 };
-/** 播片按钮上的名字（文件名 → 中文） */
-const CLIP_NAMES: Record<string, string> = { ghost: '床单幽灵' };
-const SIDE_NAMES: Record<string, string> = { floor: '地面', ceiling: '天花板', left: '左墙', right: '右墙' };
-const TIER_NAMES: Record<string, string> = {
-  soft: '普通',
-  bounce: '弹跳',
-  roll: '翻滚',
-  hero: '英雄',
-  splat: '脸着地',
-  wall: '撞墙',
-  cling: '贴墙',
-};
+
+/** 覆盖层发来的完整状态 */
+interface PanelState {
+  tuning: Tuning;
+  defaults: Tuning;
+  paused: boolean;
+  skins: SkinInfo[];
+  skin: string;
+  category?: 'creature' | 'humanoid';
+  actions: string[];
+  clips?: string[];
+}
 
 interface Row {
   def: ParamDef;
   el: HTMLElement;
+  label: HTMLLabelElement;
   range: HTMLInputElement;
   num: HTMLInputElement;
+  reset: HTMLButtonElement;
 }
 
 const decimals = (step: number) => Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
@@ -95,12 +73,13 @@ function bindTabs(selector: string, select: (button: HTMLButtonElement) => void)
 
 async function main() {
   const bus = await createBus();
+  await syncLang(bus);
   let tuning: Tuning = { ...DEFAULT_TUNING };
   let defaults: Tuning = { ...DEFAULT_TUNING };
   let connected = false;
   let availableActions = new Set<string>();
   const rows = new Map<TuningKey, Row[]>();
-  const groups: { name: string; view: string; details: HTMLDetailsElement; count: HTMLElement; keys: TuningKey[] }[] = [];
+  const groups: { name: () => string; title: HTMLElement; view: string; details: HTMLDetailsElement; count: HTMLElement; keys: TuningKey[] }[] = [];
   let activeView = 'common';
   let filtering = false;
   const expandedBeforeFilter = new Map<HTMLDetailsElement, boolean>();
@@ -113,16 +92,12 @@ async function main() {
     el.className = 'row';
     el.dataset.key = def.key;
     const label = document.createElement('label');
-    label.textContent = def.label;
-    label.title = `${def.key}${def.hint ? '\n' + def.hint : ''}`;
     const range = document.createElement('input');
     range.id = `${context}-${def.key}`;
     label.htmlFor = range.id;
-    range.setAttribute('aria-label', def.label);
     const num = document.createElement('input');
     num.type = 'number';
     num.step = String(def.step);
-    num.setAttribute('aria-label', `${def.label}数值`);
     if (def.kind === 'bool') {
       el.classList.add('bool-row');
       range.type = 'checkbox';
@@ -137,10 +112,8 @@ async function main() {
     const reset = document.createElement('button');
     reset.className = 'reset';
     reset.textContent = '↺';
-    reset.title = '恢复默认';
-    reset.setAttribute('aria-label', `${def.label}恢复默认`);
     el.append(label, range, num, reset);
-    rows.set(def.key, [...(rows.get(def.key) ?? []), { def, el, range, num }]);
+    rows.set(def.key, [...(rows.get(def.key) ?? []), { def, el, label, range, num, reset }]);
 
     const commit = (v: number) => setValue(def.key, v, true);
     range.addEventListener('input', () => commit(def.kind === 'bool' ? (range.checked ? 1 : 0) : Number(range.value)));
@@ -152,21 +125,31 @@ async function main() {
     return el;
   }
 
-  function createGroup(name: string, view: string, defs: ParamDef[]) {
+  function labelRow(r: Row) {
+    const text = M.params[r.def.key];
+    const name = paramLabel(text);
+    r.label.textContent = name;
+    r.label.title = [r.def.key, paramHint(text)].filter(Boolean).join('\n');
+    r.range.setAttribute('aria-label', name);
+    r.num.setAttribute('aria-label', P.valueOf(name));
+    r.reset.title = P.restore;
+    r.reset.setAttribute('aria-label', P.restoreOf(name));
+  }
+
+  function createGroup(name: () => string, view: string, defs: ParamDef[]) {
     const details = document.createElement('details');
     details.className = 'param-group';
     details.open = view === 'common';
     const summary = document.createElement('summary');
     const title = document.createElement('span');
     title.className = 'group-name';
-    title.textContent = name;
     summary.append(title);
     const count = document.createElement('span');
     count.className = 'count';
     summary.append(count);
     details.append(summary, ...defs.map((def) => createRow(def, view)));
     container.append(details);
-    groups.push({ name, view, details, count, keys: defs.map((def) => def.key) });
+    groups.push({ name, title, view, details, count, keys: defs.map((def) => def.key) });
     details.addEventListener('toggle', () => {
       // 高级参数一次只展开一组；搜索时允许展开所有匹配结果。
       if (details.open && view !== 'common' && !filtering) {
@@ -177,13 +160,11 @@ async function main() {
     });
   }
   const defsFor = (keys: TuningKey[]) => keys.map((key) => PARAM_DEFS.find((def) => def.key === key)!);
-  createGroup('大小与日常', 'common', defsFor(['petScale', 'walkSpeed', 'avoidInput']));
-  createGroup('多宠驻场与联动', 'common', defsFor(['arenaAuto', 'arenaStaySec', 'contextBloat']));
-  createGroup('抛掷手感', 'common', defsFor(['throwMul', 'floorRestitution']));
-  for (const name of new Set(PARAM_DEFS.map((def) => def.group))) {
-    const view = ['行为', '小动作', '跳伞与睡觉', '避让输入框'].includes(name) ? 'behavior'
-      : ['外观', '调试显示'].includes(name) ? 'appearance' : 'physics';
-    createGroup(name, view, PARAM_DEFS.filter((def) => def.group === name));
+  createGroup(() => P.commonSize, 'common', defsFor(['petScale', 'walkSpeed', 'avoidInput']));
+  createGroup(() => P.commonArena, 'common', defsFor(['arenaAuto', 'arenaStaySec', 'contextBloat']));
+  createGroup(() => P.commonThrow, 'common', defsFor(['throwMul', 'floorRestitution']));
+  for (const id of new Set(PARAM_DEFS.map((def) => def.group))) {
+    createGroup(() => M.groups[id], GROUP_VIEW[id] ?? 'physics', PARAM_DEFS.filter((def) => def.group === id));
   }
 
   function render(key: TuningKey) {
@@ -215,11 +196,11 @@ async function main() {
     for (const g of groups) {
       const n = g.keys.filter((k) => Math.abs(tuning[k] - defaults[k]) > 1e-12).length;
       g.count.textContent = n ? `${n}/${g.keys.length}` : String(g.keys.length);
-      g.count.title = n ? `共 ${g.keys.length} 项，改了 ${n} 项` : `共 ${g.keys.length} 项`;
+      g.count.title = P.count(g.keys.length, n);
       g.count.classList.toggle('changed-count', n > 0);
     }
     const changed = [...rows.keys()].filter((key) => Math.abs(tuning[key] - defaults[key]) > 1e-12).length;
-    $('changeSummary').textContent = changed ? `${changed} 项与默认不同` : '当前为默认参数';
+    $('changeSummary').textContent = changed ? P.changed(changed) : P.unchanged;
     $('changeSummary').classList.toggle('has-changes', changed > 0);
   }
 
@@ -241,7 +222,7 @@ async function main() {
       for (const key of g.keys) {
         const r = rows.get(key)!.find((row) => row.el.parentElement === g.details)!;
         const matches =
-          inView && (!q || g.name.includes(q) || r.def.label.toLowerCase().includes(q) || key.toLowerCase().includes(q)) &&
+          inView && (!q || g.name().toLowerCase().includes(q) || paramLabel(M.params[key]).toLowerCase().includes(q) || key.toLowerCase().includes(q)) &&
           (!changedOnly || Math.abs(tuning[key] - defaults[key]) > 1e-12);
         r.el.classList.toggle('hidden', !matches);
         if (matches) visible++;
@@ -251,8 +232,8 @@ async function main() {
       totalVisible += visible;
     }
     $('empty').hidden = totalVisible > 0;
-    $('viewHint').textContent = filtering ? `在全部参数中找到 ${totalVisible} 项，切换分类可退出筛选。`
-      : activeView === 'common' ? '常用的几项放在这里，更多细节按分类展开。' : '展开一组调节，修改会实时生效。';
+    $('viewHint').textContent = filtering ? P.hintFound(totalVisible)
+      : activeView === 'common' ? P.hintCommon : P.hintView;
     container.setAttribute('aria-labelledby', filtering ? 'viewHint' : `tab-${activeView}`);
     updateCounts();
   }
@@ -307,85 +288,76 @@ async function main() {
 
   let paused = false;
   const skinSelect = $<HTMLSelectElement>('skin');
+  const renderPause = () => {
+    $('pause').textContent = paused ? P.resume : P.pause;
+    $('pause').classList.toggle('active', paused);
+    $('pause').setAttribute('aria-pressed', String(paused));
+  };
+  /** 最近一次收到的形象信息，换语言时照着重画 */
+  let lastState: PanelState | null = null;
   bus.on(
     'tuning-state',
-    (s: {
-      tuning: Tuning;
-      defaults: Tuning;
-      paused: boolean;
-      skins: SkinInfo[];
-      skin: string;
-      category?: 'creature' | 'humanoid';
-      actions: string[];
-      clips?: string[];
-    }) => {
+    (s: PanelState) => {
       connected = true;
+      lastState = s;
       availableActions = new Set(s.actions);
       tuning = mergeTuning(DEFAULT_TUNING, s.tuning);
       defaults = mergeTuning(DEFAULT_TUNING, s.defaults);
       paused = s.paused;
-      $('pause').textContent = paused ? '继续' : '暂停';
-      $('pause').classList.toggle('active', paused);
-      $('pause').setAttribute('aria-pressed', String(paused));
+      renderPause();
       document.querySelector('.telemetry')?.classList.add('connected');
-      skinSelect.replaceChildren(...(['creature', 'humanoid'] as const).flatMap((category) => {
-        const skins = s.skins.filter((skin) => (skin.category ?? 'creature') === category);
-        if (!skins.length) return [];
-        const group = document.createElement('optgroup');
-        group.label = category === 'humanoid' ? '拟人角色' : '宠物角色';
-        group.append(...skins.map(({ id, name }) => new Option(name, id, false, id === s.skin)));
-        return [group];
-      }));
-      // 当前形象不会的小动作按钮置灰（摸摸和提醒动作谁都会），专属绝活同步到顶部快捷栏
-      const SPECIAL_ACTS: [string, string][] = [
-        ['banana', '掏大香蕉'],
-        ['alchemy', '搓原子周期表'],
-        ['scroll', '百万长卷'],
-        ['mcp', '撒全家桶'],
-        ['ponder', '84s憋大招'],
-        ['dive', '深度求索'],
-        ['spout', '喷水柱'],
-        ['guard', '举盾'],
-      ];
-      const specialSet = new Set(SPECIAL_ACTS.map(([k]) => k));
-      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) {
-        const act = b.dataset.act!;
-        if (specialSet.has(act)) b.hidden = !s.actions.includes(act);
-        b.disabled = act !== 'petted' && !b.hasAttribute('data-cue') && !s.actions.includes(act);
-        b.title = b.disabled ? '这个形象不会这个动作' : act === 'guard' ? '提前举盾，可抵住一次横向急停' : '';
-      }
-      const sigActs = SPECIAL_ACTS.filter(([k]) => s.actions.includes(k));
-      const sigBar = $('signatureBar');
-      sigBar.hidden = sigActs.length === 0;
-      sigBar.replaceChildren(
-        ...sigActs.map(([act, label]) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.textContent = label;
-          btn.onclick = () => cmd('act', act);
-          return btn;
-        }),
-      );
-      const affection = document.querySelector<HTMLButtonElement>('[data-act="petted"]');
-      if (affection) {
-        affection.title = s.category === 'humanoid' ? '脸红、双手合在胸前，安静地表达喜欢' : '摸摸头';
-      }
-      // 播片按钮：当前形象有哪些片就列哪些
-      $('clips').replaceChildren(
-        ...(s.clips ?? []).map((id) => {
-          const b = document.createElement('button');
-          b.textContent = CLIP_NAMES[id] ?? id;
-          b.onclick = () => cmd('act', `clip:${id}`);
-          return b;
-        }),
-      );
-      $('clipTab').hidden = !s.clips?.length;
-      if (!s.clips?.length && $('clipTab').getAttribute('aria-selected') === 'true') {
-        selectActionTab($<HTMLButtonElement>('action-tab-daily'));
-      }
+      renderSkin(s);
       renderAll();
     },
   );
+
+  /** 形象下拉框，以及跟着形象变的按钮：动作、绝活、播片 */
+  function renderSkin(s: PanelState) {
+    skinSelect.replaceChildren(...(['creature', 'humanoid'] as const).flatMap((category) => {
+      const skins = s.skins.filter((skin) => (skin.category ?? 'creature') === category);
+      if (!skins.length) return [];
+      const group = document.createElement('optgroup');
+      group.label = category === 'humanoid' ? P.humanoids : P.creatures;
+      group.append(...skins.map((skin) => new Option(skinName(skin), skin.id, false, skin.id === s.skin)));
+      return [group];
+    }));
+    // 当前形象不会的小动作按钮置灰（摸摸和提醒动作谁都会），专属绝活同步到顶部快捷栏
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) {
+      const act = b.dataset.act!;
+      if (SPECIAL_ACTS.includes(act)) b.hidden = !s.actions.includes(act);
+      b.disabled = act !== 'petted' && !b.hasAttribute('data-cue') && !s.actions.includes(act);
+      b.title = b.disabled ? P.cannotDo : act === 'guard' ? P.guardTitle : '';
+    }
+    const sigActs = SPECIAL_ACTS.filter((act) => s.actions.includes(act));
+    const sigBar = $('signatureBar');
+    sigBar.hidden = sigActs.length === 0;
+    sigBar.replaceChildren(
+      ...sigActs.map((act) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = actName(act);
+        btn.onclick = () => cmd('act', act);
+        return btn;
+      }),
+    );
+    const affection = document.querySelector<HTMLButtonElement>('[data-act="petted"]');
+    if (affection) {
+      affection.title = s.category === 'humanoid' ? P.affectionHumanoid : P.affectionCreature;
+    }
+    // 播片按钮：当前形象有哪些片就列哪些
+    $('clips').replaceChildren(
+      ...(s.clips ?? []).map((id) => {
+        const b = document.createElement('button');
+        b.textContent = P.clips[id] ?? id;
+        b.onclick = () => cmd('act', `clip:${id}`);
+        return b;
+      }),
+    );
+    $('clipTab').hidden = !s.clips?.length;
+    if (!s.clips?.length && $('clipTab').getAttribute('aria-selected') === 'true') {
+      selectActionTab($<HTMLButtonElement>('action-tab-daily'));
+    }
+  }
   // 换形象会立即保存，不用再点"保存"
   skinSelect.onchange = () => bus.emit('pet-skin', { id: skinSelect.value });
 
@@ -421,7 +393,7 @@ async function main() {
     if (!hasExtras) {
       const empty = document.createElement('span');
       empty.className = 'stage-empty';
-      empty.textContent = '仅主宠在场 · 其他 AI 干活会自动召唤搭档，完事自动退场（Alt+左键或中键点搭档可秒送回）';
+      empty.textContent = P.stageEmpty;
       list.replaceChildren(empty);
       return;
     }
@@ -431,18 +403,19 @@ async function main() {
       chip.className = 'stage-chip';
       const badge = document.createElement('span');
       badge.className = m.manual ? 'badge' : 'badge auto';
-      badge.textContent = m.manual ? '[常驻]' : m.leaveIn !== null ? `[${m.leaveIn}s退场]` : '[联动中]';
+      badge.textContent = `[${m.manual ? P.badgeStay : m.leaveIn !== null ? P.badgeLeaving(m.leaveIn) : P.badgeLinked}]`;
+      const who = skinName({ id: m.skinId, name: m.name });
       const name = document.createElement('span');
       name.className = 'chip-name';
-      name.textContent = m.name;
+      name.textContent = who;
       const mode = document.createElement('span');
       mode.className = 'chip-mode';
-      mode.textContent = `· ${MODE_NAMES[m.mode] ?? m.mode}`;
+      mode.textContent = `· ${modeName(m.mode)}`;
       const close = document.createElement('button');
       close.type = 'button';
       close.textContent = '×';
-      close.title = '送这只搭档回去（桌面上也可 Alt+左键 或 中键 点它）';
-      close.setAttribute('aria-label', `送回 ${m.name}`);
+      close.title = P.dismissOneTitle;
+      close.setAttribute('aria-label', P.dismissOne(who));
       close.onclick = () => cmd('squad-dismiss', m.key);
       chip.append(badge, name, mode, close);
       chips.push(chip);
@@ -452,15 +425,15 @@ async function main() {
       chip.className = 'stage-chip';
       const badge = document.createElement('span');
       badge.className = 'badge auto';
-      badge.textContent = '[分身]';
+      badge.textContent = `[${P.badgeMini}]`;
       const name = document.createElement('span');
       name.className = 'chip-name';
-      name.textContent = `迷你子代理 ×${minis}`;
+      name.textContent = P.minis(minis);
       const close = document.createElement('button');
       close.type = 'button';
       close.textContent = '×';
-      close.title = '让所有迷你分身收工退场';
-      close.setAttribute('aria-label', '送回所有迷你分身');
+      close.title = P.dismissMinisTitle;
+      close.setAttribute('aria-label', P.dismissMinis);
       close.onclick = () => cmd('act', 'mini-clear');
       chip.append(badge, name, close);
       chips.push(chip);
@@ -475,35 +448,33 @@ async function main() {
       if (!button) continue;
       const possible = action === 'hop' ? t.canWindowHop : t.support !== null;
       button.disabled = !availableActions.has(action) || !possible;
-      button.title = !availableActions.has(action) ? '这个形象不会这个动作' : possible ? '' : action === 'hop' ? '附近没有够得着的窗口' : '先把角色放到窗口标题栏上';
+      button.title = !availableActions.has(action) ? P.cannotDo : possible ? '' : action === 'hop' ? P.noWindowNear : P.needWindow;
     }
     if (!connected) bus.emit('debug-hello');
     const grounded = !['air', 'held'].includes(t.mode);
-    const surface = t.support !== null ? '窗口顶上' : (SIDE_NAMES[t.side] ?? t.side);
+    const surface = t.support !== null ? P.onWindow : (P.sides[t.side] ?? t.side);
     const where = grounded ? ` @ ${surface}` : '';
-    $('statusSummary').textContent = `${MODE_NAMES[t.mode] ?? t.mode}${grounded ? ` · ${surface}` : ''}${t.paused ? ' · 已暂停' : ''}`;
+    $('statusSummary').textContent = [modeName(t.mode), grounded && surface, t.paused && P.pausedNote].filter(Boolean).join(' · ');
     const impact = t.lastImpact
-      ? `${TIER_NAMES[t.lastImpact.tier] ?? t.lastImpact.tier} ${Math.round(t.lastImpact.speed)} px/s`
+      ? `${P.tiers[t.lastImpact.tier] ?? t.lastImpact.tier} ${Math.round(t.lastImpact.speed)} px/s`
       : '—';
     renderStatus([
-      ['状态', `${MODE_NAMES[t.mode] ?? t.mode}${where}${t.paused ? '（已暂停）' : ''}`],
-      ['速度', `${Math.round(t.speed)} px/s (${Math.round(t.vx)}, ${Math.round(t.vy)})`],
-      ['自转', `${t.angVel.toFixed(1)} rad/s`],
-      ['上次冲击', impact],
-      ['眩晕', `${t.dizzy.toFixed(1)} s`],
-      ['帧率', `${Math.round(t.fps)} fps`],
-      ['光标', `${t.cursor ? `${Math.round(t.cursor.x)}, ${Math.round(t.cursor.y)}` : '—'} · ${t.hover ? '在宠物上（可抓取）' : '点击穿透'}`],
-      ['窗口', `${t.platforms} 段可站顶边`],
-      ['脚下窗口', t.support !== null ? `${Math.round(t.carrierSpeed)} px/s` : '—'],
-      ['屏幕', `${t.screen} / ${t.screens}`],
-      ['输入框', `${t.input ? t.input.map(Math.round).join(', ') : '—'}${t.fleeing ? ' · 正在让路' : ''}`],
+      [P.stMode, `${modeName(t.mode)}${where}${t.paused ? ` · ${P.pausedNote}` : ''}`],
+      [P.stSpeed, `${Math.round(t.speed)} px/s (${Math.round(t.vx)}, ${Math.round(t.vy)})`],
+      [P.stSpin, `${t.angVel.toFixed(1)} rad/s`],
+      [P.stImpact, impact],
+      [P.stDizzy, `${t.dizzy.toFixed(1)} s`],
+      [P.stFps, `${Math.round(t.fps)} fps`],
+      [P.stCursor, `${t.cursor ? `${Math.round(t.cursor.x)}, ${Math.round(t.cursor.y)}` : '—'} · ${t.hover ? P.cursorOnPet : P.cursorThrough}`],
+      [P.stWindows, P.ledges(t.platforms)],
+      [P.stCarrier, t.support !== null ? `${Math.round(t.carrierSpeed)} px/s` : '—'],
+      [P.stScreen, `${t.screen} / ${t.screens}`],
+      [P.stInput, `${t.input ? t.input.map(Math.round).join(', ') : '—'}${t.fleeing ? ` · ${P.fleeing}` : ''}`],
     ]);
     $<HTMLButtonElement>('replay').disabled = !t.hasLaunch;
     if (t.paused !== paused) {
       paused = t.paused;
-      $('pause').textContent = paused ? '继续' : '暂停';
-      $('pause').classList.toggle('active', paused);
-      $('pause').setAttribute('aria-pressed', String(paused));
+      renderPause();
     }
   });
 
@@ -545,16 +516,16 @@ async function main() {
     try {
       // 合并进已保存的文件：托盘菜单存的形象等设置不会被覆盖掉
       const where = await saveTuning({ ...(await loadTuning()), ...tuning });
-      note(`已保存到 ${where}`);
+      note(P.saved(where));
     } catch (e) {
-      note(`保存失败：${e}`);
+      note(P.saveFailed(String(e)));
     }
   };
   $('defaults').onclick = () => {
     tuning = { ...defaults };
     bus.emit('tuning-set', tuning);
     renderAll();
-    note('已恢复默认（还没保存）');
+    note(P.restored);
   };
   $('copy').onclick = async () => {
     const changed = Object.fromEntries(
@@ -565,11 +536,11 @@ async function main() {
     const text = JSON.stringify(changed, null, 2);
     try {
       await navigator.clipboard.writeText(text);
-      note(`已复制 ${Object.keys(changed).length} 项改动`);
+      note(P.copied(Object.keys(changed).length));
     } catch {
       $<HTMLTextAreaElement>('importText').value = text;
       showImport(true);
-      note('剪贴板不可用，已放到下面的文本框里');
+      note(P.copyFailed);
     }
   };
   $('importToggle').onclick = () => showImport(!!$('importBox').hidden);
@@ -579,9 +550,9 @@ async function main() {
       tuning = mergeTuning(tuning, patch);
       bus.emit('tuning-set', tuning);
       renderAll();
-      note('已导入（还没保存）');
+      note(P.imported);
     } catch (e) {
-      note(`JSON 解析失败：${e}`);
+      note(P.importFailed(String(e)));
     }
   };
 
@@ -596,7 +567,7 @@ async function main() {
       actionDialog.close();
       const on = !(await win.isFullscreen());
       await win.setFullscreen(on);
-      note(on ? '全屏中：Clawd 应该已经躲起来了。按 Esc 退出' : '');
+      note(on ? P.fullscreenOn : '');
     };
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !actionDialog.open) void win.setFullscreen(false).then(() => note(''));
@@ -625,7 +596,25 @@ async function main() {
     }
   });
 
-  renderAll();
+  // ---------- 语言 ----------
+
+  function localize() {
+    fillPage(P);
+    $('signatureBar').dataset.tag = P.signature;
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) b.textContent = actName(b.dataset.act!);
+    for (const g of groups) g.title.textContent = g.name();
+    for (const list of rows.values()) list.forEach(labelRow);
+    renderPause();
+    if (lastState) renderSkin(lastState);
+    // 遥测那几块下次收到时重画
+    statusValues.clear();
+    lastStageSig = '';
+    renderAll();
+  }
+  localize();
+  onLang(localize);
+  bindLangSelect($('language'), note);
+
   bus.emit('debug-hello');
   // 心跳：覆盖层只在面板开着时才发遥测
   setInterval(() => bus.emit('debug-ping'), 2000);

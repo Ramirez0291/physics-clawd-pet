@@ -2,6 +2,8 @@
 // 提醒本身由覆盖层（宠物那边）负责；这里只改数据，再显示覆盖层发来的日程和状态。
 
 import { type AgentProvider, agentText, folderName } from '../claude/agent';
+import { W, dayLabel, fillPage, hhmm, onLang } from '../i18n';
+import { bindLangSelect } from '../i18n/select';
 import type { ClaudeLive } from '../overlay/claude';
 import type { AssistantStatus } from '../overlay/companion';
 import {
@@ -23,10 +25,9 @@ import {
   openDebugPanel,
   pickIcsFile,
   saveAssistant,
+  syncLang,
 } from '../platform/host';
-import { dayLabel, hhmm, pick } from './i18n';
 import { type AssistantData, type CalendarSource, type Todo, dueTime, newId, sanitizeAssistant } from './model';
-import { W } from './strings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** 建一个元素：属性直接赋值（className、value、checked……），后面是子节点 */
@@ -42,14 +43,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 async function main() {
-  // <html lang> 由 i18n.ts 按系统语言设置
-  document.title = pick({ zh: 'Clawd 小助手', ja: 'Clawd アシスタント', en: 'Clawd Assistant' });
-  for (const n of document.querySelectorAll<HTMLElement>('[data-t]')) n.textContent = String(W[n.dataset.t as keyof typeof W]);
-  for (const n of document.querySelectorAll<HTMLInputElement>('[data-t-placeholder]'))
-    n.placeholder = String(W[n.dataset.tPlaceholder as keyof typeof W]);
-  for (const n of document.querySelectorAll<HTMLElement>('[data-t-title]')) n.title = String(W[n.dataset.tTitle as keyof typeof W]);
-
   const bus = await createBus();
+  await syncLang(bus);
   let data: AssistantData = sanitizeAssistant(await loadAssistant());
   let status: AssistantStatus | null = null;
 
@@ -297,7 +292,6 @@ async function main() {
 
   const hourOptions = (sel: HTMLSelectElement) =>
     sel.replaceChildren(...Array.from({ length: 24 }, (_, h) => el('option', { value: String(h), textContent: W.hour(h) })));
-  for (const id of ['allDayHour', 'chimeFrom', 'chimeTo']) hourOptions($(id));
 
   /** 数字/下拉框/开关 ↔ 数据里的某个字段 */
   const bindNum = (id: string, get: (d: AssistantData) => number, set: (d: AssistantData, v: number) => void) => {
@@ -435,7 +429,7 @@ async function main() {
     $('ccSessions').replaceChildren(
       ...sessions.map((s) => {
         const prov: AgentProvider = s.provider ?? 'claude';
-        const tools = s.contextTools ? ` · ${s.contextTools} tools` : '';
+        const tools = s.contextTools ? W.ccTools(s.contextTools) : '';
         const mood = `${W.ccMood[s.mood] ?? s.mood}${s.subagents ? W.ccSubagents(s.subagents) : ''}${tools} · ${agoText(s.last)}`;
         return el(
           'li',
@@ -525,9 +519,8 @@ async function main() {
 
   // 试一下：在本地编几条 Claude Code 事件发给覆盖层
   const testSession = () => provider === 'claude' ? 'clawd-test' : `${provider}:clawd-test`;
-  const testCwd = pick({ zh: '~/示例项目', ja: '~/サンプル', en: '~/demo-project' });
   const fake = (event: string, extra: Record<string, unknown> = {}) =>
-    bus.emit('cc-event', { event, provider, session_id: testSession(), cwd: testCwd, t: Date.now(), ...extra });
+    bus.emit('cc-event', { event, provider, session_id: testSession(), cwd: W.testCwd, t: Date.now(), ...extra });
   let subN = 0;
   const tests: Record<string, () => void> = {
     think: () => fake('UserPromptSubmit'),
@@ -535,7 +528,7 @@ async function main() {
     sub: () => fake('SubagentStart', { agent_id: `${testSession()}:test-${++subN}`, agent_type: 'general-purpose' }),
     compact: () => {
       fake('PreCompact', { trigger: 'manual' });
-      const event = { event: 'PostCompact', provider, session_id: testSession(), cwd: testCwd, trigger: 'manual' };
+      const event = { event: 'PostCompact', provider, session_id: testSession(), cwd: W.testCwd, trigger: 'manual' };
       window.setTimeout(() => bus.emit('cc-event', { ...event, t: Date.now() }), 5000);
     },
     error: () => fake('PostToolUseFailure', { tool_name: 'Bash', tool: 'npm test', error: 'Exit code 1' }),
@@ -545,7 +538,7 @@ async function main() {
         event: 'PermissionRequest',
         provider,
         session_id: testSession(),
-        cwd: testCwd,
+        cwd: W.testCwd,
         t: Date.now(),
         tool_name: 'Bash',
         tool: 'rm -rf node_modules && npm install',
@@ -554,9 +547,7 @@ async function main() {
       // 假装这一轮干了一分钟、用过工具：庆祝和气泡都会出来
       fake('UserPromptSubmit', { t: Date.now() - 60000 });
       fake('PreToolUse', { tool_name: 'Edit', tool: 'src/app.ts', t: Date.now() - 50000 });
-      fake('Stop', {
-        last: pick({ zh: '全部 42 个测试都通过了。', ja: '42個のテストがすべて通りました。', en: 'All 42 tests pass.' }),
-      });
+      fake('Stop', { last: W.testReply });
     },
   };
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cc-test]')) {
@@ -573,7 +564,15 @@ async function main() {
     renderActive();
     for (const f of fields) f();
   }
-  render();
+  /** 页面上固定的文字和下拉选项；换语言时重来一遍 */
+  const localize = () => {
+    fillPage(W);
+    for (const id of ['allDayHour', 'chimeFrom', 'chimeTo']) hourOptions($(id));
+    render();
+  };
+  localize();
+  onLang(localize);
+  bindLangSelect($('language'), note);
   // 过期标红要跟着时间走
   window.setInterval(renderTodos, 60000);
 }

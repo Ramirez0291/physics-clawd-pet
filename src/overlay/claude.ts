@@ -4,9 +4,9 @@
 //   要你批准 → 跑到那个终端窗口上跺脚，头顶气泡上可以直接点允许/拒绝
 
 import { type AgentProvider, AgentTracker, type CcEvent, type CcPermission, type Reaction, agentText, folderName } from '../claude/agent';
-import { T, pick } from '../assistant/i18n';
 import type { ClaudeSettings } from '../assistant/model';
 import type { Pet } from '../engine/pet';
+import { T } from '../i18n';
 import { type Bus, ccDecide } from '../platform/host';
 import type { Bubbles } from './bubbles';
 import type { Minis } from './minis';
@@ -20,12 +20,11 @@ const DONE_BUBBLE_SHOW = 8000;
 /** 被电的冷却：连着失败好几次别一直电 */
 const ZAP_COOLDOWN = 10000;
 
-/** 权限气泡的小字：关掉气泡以后去哪里选 */
-function permHint(provider?: AgentProvider): string {
-  if (provider === 'codex') return pick({ zh: '关掉气泡 = 回 Codex 里自己选', ja: '吹き出しを閉じたら、Codex側で選べるで', en: 'Close the bubble to answer in Codex' });
-  if (provider === 'agy') return pick({ zh: '关掉气泡 = 交给 Antigravity 自己的规则', ja: '吹き出しを閉じたら、Antigravityのルールに任せるで', en: 'Close the bubble to leave it to Antigravity' });
-  if (provider === 'dsh') return pick({ zh: '关掉气泡 = 回 DeepSeek Harness 里自己选', ja: '吹き出しを閉じたら、DeepSeek Harness側で選べるで', en: 'Close the bubble to answer in DeepSeek Harness' });
-  return T.ccPermHint;
+/** 权限气泡的标题：要用哪个工具。Codex 的 apply_patch 就是改文件 */
+export function permTitle(tool: string): string {
+  if (tool === 'Bash' || tool === 'PowerShell') return T.ccPermCommand;
+  if (/^(Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/.test(tool)) return T.ccPermEdit;
+  return tool === 'WebFetch' ? T.ccPermFetch : T.ccPermTool(tool);
 }
 
 /** 发给小助手窗口的联动状态 */
@@ -160,8 +159,8 @@ export class ClaudeLink {
     this.bubbles.post({
       key: `perm:${p.id}`,
       kind: 'claude',
-      title: agentText(T.ccPermTitle(p.tool_name === 'apply_patch' ? 'Edit' : p.tool_name ?? ''), p.provider),
-      body: `${folderName(p.cwd)} · ${permHint(p.provider)}`,
+      title: agentText(permTitle(p.tool_name ?? ''), p.provider),
+      body: `${folderName(p.cwd)} · ${T.ccPermHint[p.provider ?? 'claude']}`,
       code: p.tool,
       buttons: [
         { label: T.ccAllow, primary: true, run: () => decide('allow') },

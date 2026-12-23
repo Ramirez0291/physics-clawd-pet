@@ -47,11 +47,17 @@
   --scrollbar: 8px;
   color-scheme: light;
 }
-/* 日文系统里汉字要用日文字形（直、骨、令……），字体栈按 <html lang> 切换 */
+/* 同一个汉字各地写法不同（直、骨、令……），字体栈按 <html lang> 切换 */
 :root:lang(ja) {
   --font-sans: 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', system-ui, sans-serif;
 }
-:root:lang(en) {
+:root:lang(zh-TW) {
+  --font-sans: 'Noto Sans TC', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+}
+:root:lang(ko) {
+  --font-sans: 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+}
+:root:lang(en), :root:lang(fr), :root:lang(es) {
   --font-sans: system-ui, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
 }
 @media (prefers-color-scheme: dark) {
