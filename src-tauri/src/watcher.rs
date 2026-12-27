@@ -69,6 +69,54 @@ fn overlay_geo(area: Rect, scale: f64, screens: &[Screen]) -> OverlayGeo {
 
 pub type Shared = Arc<Mutex<DeskState>>;
 
+/// 观察线程多久看一轮。每一轮都要问系统光标、窗口在哪儿，macOS 上还会让窗口服务器跟着忙，
+/// 所以只在真有东西要跟的时候才看得勤。
+#[derive(Clone, Copy, Default)]
+struct Pace {
+    /// 正拖着宠物
+    dragging: bool,
+    /// 宠物站在某个窗口上
+    carried: bool,
+    /// 鼠标键按着：可能正在拖窗口
+    pressed: bool,
+    /// 光标在宠物或气泡上
+    hover: bool,
+    /// 光标离最近的可点击区域多远（CSS 像素）
+    distance: f64,
+    /// 光标、脚下的窗口多久没动了
+    cursor_still: Duration,
+    carrier_still: Duration,
+}
+
+/// 光标离宠物这么近就当它可能要点宠物
+const NEAR: f64 = 500.0;
+/// 停下来这么久才放慢，免得走走停停时来回切换
+const SETTLED: Duration = Duration::from_millis(500);
+
+impl Pace {
+    fn interval(&self) -> Duration {
+        let window_moving = self.carried && (self.pressed || self.carrier_still < SETTLED);
+        let cursor_near = self.hover || (self.distance < NEAR && self.cursor_still < SETTLED);
+        Duration::from_millis(if self.dragging || window_moving {
+            8
+        } else if cursor_near || self.pressed {
+            16
+        } else {
+            33
+        })
+    }
+}
+
+/// 点到矩形的距离，在里面是 0
+fn distance_to(r: &[f64; 4], x: f64, y: f64) -> f64 {
+    (r[0] - x).max(x - r[2]).max(0.0).hypot((r[1] - y).max(y - r[3]).max(0.0))
+}
+
+/// 枚举所有窗口的间隔：有窗口在动、或者按着鼠标键（可能在拖窗口）时看得勤
+fn enum_interval(windows_still: Duration, pressed: bool) -> Duration {
+    Duration::from_millis(if pressed || windows_still < Duration::from_secs(1) { 100 } else { 250 })
+}
+
 #[derive(Serialize, Clone)]
 struct PlatformMsg {
     id: i64,
@@ -208,6 +256,11 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
     let mut hover = false;
     let mut last_cursor = (i32::MIN, i32::MIN);
     let mut last_cursor_emit = start;
+    // 上一轮的光标位置，和它、脚下的窗口、可站立的顶边最近一次变化的时刻
+    let mut cursor_at = (i32::MIN, i32::MIN);
+    let mut cursor_moved = start;
+    let mut carrier_moved = start;
+    let mut windows_moved = start;
     let mut segments: Vec<Segment> = Vec::new();
     let mut last_enum: Option<Instant> = None;
     let mut last_fullscreen_check: Option<Instant> = None;
@@ -239,17 +292,6 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
         #[cfg(not(target_os = "macos"))]
         let viewport_changed = false;
 
-        // 哪几块屏幕上有全屏程序（每 0.5 秒）
-        let mut fullscreen_changed = false;
-        if last_fullscreen_check.map_or(true, |t| now - t >= Duration::from_millis(500)) {
-            last_fullscreen_check = Some(now);
-            let f = platform::fullscreen_monitors(overlay_id);
-            if f != fullscreen_monitors {
-                fullscreen_monitors = f;
-                fullscreen_changed = true;
-            }
-        }
-
         // 任务栏（Windows 每 50 毫秒）：滑出来要两三百毫秒，等连续两次采样一样、停稳了再换地面，
         // 不然覆盖层要跟着缩好几次
         let mut sampled_now: Option<Vec<Screen>> = None;
@@ -263,6 +305,17 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
         } else {
             false
         };
+
+        // 哪几块屏幕上有全屏程序（每 0.5 秒）
+        let mut fullscreen_changed = false;
+        if last_fullscreen_check.map_or(true, |t| now - t >= Duration::from_millis(500)) {
+            last_fullscreen_check = Some(now);
+            let f = platform::fullscreen_monitors(overlay_id, &screens_sampled);
+            if f != fullscreen_monitors {
+                fullscreen_monitors = f;
+                fullscreen_changed = true;
+            }
+        }
 
         // 屏幕布局（每秒；全屏状态、任务栏变了马上）：插拔显示器、改分辨率/缩放/排列、挪任务栏
         let mut next_area = geo.area;
@@ -369,10 +422,17 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
             }
         }
 
+        let pressed = platform::mouse_pressed();
+        let mut distance = f64::INFINITY;
         // 光标：决定点击穿透，顺便给眼睛跟随用（限 15Hz，且只在宠物附近）
         if let Some((cx, cy)) = platform::cursor_pos() {
             let (x, y) = (geo.x(cx), geo.y(cy));
-            let over = hits.iter().any(|r| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]);
+            distance = hits.iter().map(|r| distance_to(r, x, y)).fold(f64::INFINITY, f64::min);
+            let over = distance <= 0.0;
+            if (cx, cy) != cursor_at {
+                cursor_at = (cx, cy);
+                cursor_moved = now;
+            }
             let want_ignore = !(over || dragging);
             if want_ignore != ignoring && win.set_ignore_cursor_events(want_ignore).is_ok() {
                 ignoring = want_ignore;
@@ -398,6 +458,7 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
                 Some(r) => {
                     if carrier_rect != Some((id, r)) {
                         carrier_rect = Some((id, r));
+                        carrier_moved = now;
                         let _ = app.emit_to(
                             OVERLAY,
                             "desk-carrier",
@@ -427,12 +488,15 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
             None => carrier_rect = None,
         }
 
-        // 可站立的窗口顶边（10Hz）
-        if force_platforms || last_enum.map_or(true, |t| now - t >= Duration::from_millis(100)) {
+        // 可站立的窗口顶边（有窗口在动时 10Hz，平时 4Hz）
+        if force_platforms || last_enum.map_or(true, |t| now - t >= enum_interval(now - windows_moved, pressed)) {
             last_enum = Some(now);
-            let wins = platform::visible_windows(overlay_id);
+            let wins = platform::visible_windows(overlay_id, &screens_sampled);
             let world_area = active.iter().map(|s| s.work).reduce(|a, b| a.union(&b)).unwrap_or(geo.area);
             let segs = desktop::platform_segments(&wins, world_area, (40.0 * geo.scale) as i32);
+            if segs != segments {
+                windows_moved = now;
+            }
             if force_platforms || segs != segments {
                 segments = segs;
                 let msg: Vec<PlatformMsg> = segments
@@ -443,8 +507,16 @@ fn run(app: AppHandle, shared: Shared, overlay_id: isize, layout: Layout) {
             }
         }
 
-        let busy = hover || dragging || carrier.is_some();
-        thread::sleep(Duration::from_millis(if busy { 8 } else { 16 }));
+        let pace = Pace {
+            dragging,
+            carried: carrier.is_some(),
+            pressed,
+            hover,
+            distance,
+            cursor_still: now - cursor_moved,
+            carrier_still: now - carrier_moved,
+        };
+        thread::sleep(pace.interval());
     }
 }
 
@@ -468,6 +540,34 @@ mod tests {
         assert!(!state.dragging && state.hits.is_empty() && state.carrier.is_none());
         assert!(state.manual_hidden);
         assert!(!state.take_resync());
+    }
+
+    #[test]
+    fn polls_fast_only_while_something_is_moving() {
+        let ms = |p: Pace| p.interval().as_millis();
+        let still = Duration::from_secs(5);
+        let calm = Pace { distance: 900.0, cursor_still: still, carrier_still: still, ..Pace::default() };
+        assert_eq!(ms(calm), 33);
+        // 站在不动的窗口上不用追；一按下鼠标或者窗口动了就全速追
+        assert_eq!(ms(Pace { carried: true, ..calm }), 33);
+        assert_eq!(ms(Pace { carried: true, pressed: true, ..calm }), 8);
+        assert_eq!(ms(Pace { carried: true, carrier_still: Duration::ZERO, ..calm }), 8);
+        assert_eq!(ms(Pace { dragging: true, ..calm }), 8);
+        // 光标在远处晃不用管，在附近动、停在宠物上时要跟紧
+        assert_eq!(ms(Pace { cursor_still: Duration::ZERO, ..calm }), 33);
+        assert_eq!(ms(Pace { cursor_still: Duration::ZERO, distance: 100.0, ..calm }), 16);
+        assert_eq!(ms(Pace { hover: true, distance: 0.0, ..calm }), 16);
+        // 还没有宠物的位置
+        assert_eq!(ms(Pace { distance: f64::INFINITY, ..calm }), 33);
+    }
+
+    #[test]
+    fn distance_is_zero_inside_and_on_the_edge_of_a_hit_rect() {
+        let r = [10.0, 20.0, 30.0, 40.0];
+        assert_eq!(distance_to(&r, 20.0, 30.0), 0.0);
+        assert_eq!(distance_to(&r, 30.0, 40.0), 0.0);
+        assert_eq!(distance_to(&r, 33.0, 44.0), 5.0);
+        assert_eq!(distance_to(&r, 0.0, 30.0), 10.0);
     }
 
     #[test]

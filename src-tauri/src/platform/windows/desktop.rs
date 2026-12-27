@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
@@ -37,6 +38,12 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     let mut p = POINT::default();
     unsafe { GetCursorPos(&mut p) }.ok()?;
     Some((p.x, p.y))
+}
+
+/// 鼠标左键或右键正按着（整个系统的）
+pub fn mouse_pressed() -> bool {
+    // 最高位 = 现在按着
+    [VK_LBUTTON, VK_RBUTTON].into_iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
 const MONITORINFOF_PRIMARY: u32 = 1;
@@ -208,7 +215,7 @@ unsafe extern "system" fn collect(h: HWND, lparam: LPARAM) -> BOOL {
 }
 
 /// 所有可见的顶层窗口，按 Z 序从上到下排列。`skip` 是我们自己的覆盖层。
-pub fn visible_windows(skip: isize) -> Vec<WinInfo> {
+pub fn visible_windows(skip: isize, _areas: &[Screen]) -> Vec<WinInfo> {
     let mut handles: Vec<isize> = Vec::with_capacity(256);
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut handles as *mut Vec<isize> as isize)) };
 
@@ -354,7 +361,7 @@ fn monitor_rect(h: HWND) -> Option<Rect> {
 /// 哪几块屏幕上有全屏程序（游戏、全屏视频、演示模式），返回那几块屏幕的整屏矩形。
 /// 不只看前台窗口：在副屏全屏放着视频、回主屏干活时，副屏的视频也得算。
 /// 每块屏幕看盖在最上面的那个大窗口：盖满整块屏幕（不只是工作区）就是全屏。
-pub fn fullscreen_monitors(skip: isize) -> Vec<Rect> {
+pub fn fullscreen_monitors(skip: isize, _screens: &[Screen]) -> Vec<Rect> {
     let mut out: Vec<Rect> = Vec::new();
     unsafe {
         // 独占全屏的游戏、演示模式：前台窗口所在的那块

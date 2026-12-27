@@ -17,7 +17,7 @@ use crate::lang::{from_tag, Lang};
 
 pub use assist::{decode_system_codepage, http_get, idle_ms, pick_ics};
 pub use desktop::{
-    cursor_pos, frame_bounds, fullscreen_monitors, keep_on_top, screens, visible_windows, window_for_pids,
+    cursor_pos, frame_bounds, fullscreen_monitors, keep_on_top, mouse_pressed, screens, visible_windows, window_for_pids,
     window_scale, SCREEN_POLL,
 };
 pub use input::{input_permission, request_input_permission, InputProbe};
