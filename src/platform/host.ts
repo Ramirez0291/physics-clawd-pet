@@ -348,7 +348,7 @@ export interface OverlayHost {
   cursor(): Vec2 | null;
   /** 光标是否在宠物上（此时覆盖层不穿透，可以抓） */
   hovering(): boolean;
-  /** 可点击区域：第一个是宠物，后面是气泡之类；和上次一样就不发 */
+  /** 可点击区域：第一个是宠物，后面是气泡之类；和上次差不多就不发 */
   setHitRects(list: HitRect[]): void;
   setDragging(on: boolean): void;
   /** 开始/停止高频追踪某个窗口（宠物脚下那个） */
@@ -378,8 +378,22 @@ export interface SkinInfo {
   category?: 'creature' | 'humanoid';
 }
 
-const sameRect = (a: HitRect, b: HitRect) => a.every((v, i) => Math.abs(v - b[i]) < 0.5);
-const sameRects = (a: HitRect[], b: HitRect[]) => a.length === b.length && a.every((r, i) => sameRect(r, b[i]));
+/**
+ * 光标离得远时，可点击区域挪动不到这么多 CSS 像素就不告诉原生侧。每次 invoke 都是一个完整的 fetch，不便宜，
+ * 而悬浮、呼吸会让包围盒一直微微起伏。光标快到跟前了就照实报，点击手感不受影响。
+ */
+const HIT_SLACK = 3;
+/** 光标离可点击区域不到这么多 CSS 像素算"到跟前了" */
+const HIT_NEAR = 80;
+const sameRect = (a: HitRect, b: HitRect, slack: number) => a.every((v, i) => Math.abs(v - b[i]) < slack);
+const distanceTo = (r: HitRect, p: Vec2) =>
+  Math.hypot(Math.max(r[0] - p.x, 0, p.x - r[2]), Math.max(r[1] - p.y, 0, p.y - r[3]));
+
+/** 可点击区域和上次报的差得不多，不用再报 */
+export function sameHits(next: HitRect[], last: HitRect[], cursor: Vec2 | null): boolean {
+  const near = cursor !== null && next.some((r) => distanceTo(r, cursor) < HIT_NEAR);
+  return next.length === last.length && next.every((r, i) => sameRect(r, last[i], near ? 0.5 : HIT_SLACK));
+}
 const inRect = (r: HitRect, p: Vec2) => p.x >= r[0] && p.x <= r[2] && p.y >= r[1] && p.y <= r[3];
 
 export async function createOverlayHost(): Promise<OverlayHost> {
@@ -471,7 +485,7 @@ export async function createOverlayHost(): Promise<OverlayHost> {
     cursor: () => cur,
     hovering: () => hover,
     setHitRects(list) {
-      if (sameRects(list, lastHits)) return;
+      if (sameHits(list, lastHits, cur)) return;
       lastHits = list;
       void invoke('desk_set_hits', { rects: list, revision: geometryRevision });
     },

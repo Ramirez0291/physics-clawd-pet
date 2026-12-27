@@ -37,6 +37,7 @@ function makeStubContext() {
     restore: () => { depth--; },
     translate: (x: number, y: number) => check(x, y),
     rotate: (a: number) => check(a),
+    transform: (...m: number[]) => m.forEach((v) => check(v)),
     scale: (x: number, y: number) => check(x, y),
     drawImage: (_img: unknown, x: number, y: number, w: number, h: number) => check(x, y, w, h),
     createRadialGradient: () => ({ addColorStop: noop }),

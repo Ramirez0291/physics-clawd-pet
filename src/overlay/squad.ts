@@ -100,6 +100,11 @@ export class FactionSquad {
     return this.list.filter((m) => m.leftAt === null).map((m) => m.pet);
   }
 
+  /** 画在屏幕上的全部搭档，包括正在蹦走的 */
+  get pets(): Pet[] {
+    return this.list.map((m) => m.pet);
+  }
+
   get extras(): ExtraPet[] {
     return this.list.map((m) => ({ pet: m.pet, skin: m.skin }));
   }

@@ -41,6 +41,8 @@ interface Shown {
   w: number;
   h: number;
   hideAt: number | null;
+  /** 上次摆的位置：没变就不碰样式，免得每帧都重算一遍布局 */
+  placed: string;
 }
 
 export class Bubbles {
@@ -175,6 +177,7 @@ export class Bubbles {
       w: el.offsetWidth,
       h: el.offsetHeight,
       hideAt: item.hideAfter ? performance.now() + item.hideAfter : null,
+      placed: '',
     };
     // 下一帧再加 .in 才有过渡动画；页面在后台没有 rAF 时靠定时器兜底
     const enter = () => el.classList.add('in');
@@ -216,9 +219,13 @@ export class Bubbles {
     if (below) top = Math.min(b.bottom - s.h - margin, a[3] + gap);
     top = Math.round(top);
     const tail = Math.round(Math.min(s.w - 16, Math.max(16, cx - left)));
-    s.el.style.transform = `translate(${left}px, ${top}px)`;
-    s.el.style.setProperty('--tail', `${tail}px`);
-    s.el.classList.toggle('below', below);
+    const placed = `${left},${top},${tail},${below}`;
+    if (placed !== s.placed) {
+      s.placed = placed;
+      s.el.style.transform = `translate(${left}px, ${top}px)`;
+      s.el.style.setProperty('--tail', `${tail}px`);
+      s.el.classList.toggle('below', below);
+    }
     return [left, top, left + s.w, top + s.h];
   }
 }
