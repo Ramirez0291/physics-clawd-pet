@@ -1,4 +1,4 @@
-import { type Affine, apply, clamp, invert, mul, scale } from '../engine/math';
+import { type Affine, apply, clamp, invert, mul, rotate, scale, translate } from '../engine/math';
 import { type Tuning, cellSize, spritePixel } from '../engine/params';
 import type { ParticleSystem } from '../engine/particles';
 import { MAGIC_FIRE, MAGIC_FIRE_END, MAGIC_GROW, NORMAL, type Pet, wandGeom, wandLift } from '../engine/pet';
@@ -6,8 +6,9 @@ import { bodyTransform, computePose, type Pose } from '../engine/pose';
 import { SANTA_HAT_RISE, wearSantaHat } from '../engine/santa';
 import type { Skin } from '../skin/types';
 import { type Clip, clipFrame } from './clips';
-import { hashIcon, IconAnimator, starPop } from './icon';
-import { drawItems, layoutItems } from './smooth';
+import { IconAnimator, type IconFrame, starPop } from './icon';
+import { IconLayers } from './layers';
+import { type Item, drawItems, layoutItems } from './smooth';
 import { spriteRevision } from './sprites';
 import { motionForSide, motionFrames, motionFrameIndex, motionMirrored } from './motions';
 
@@ -35,6 +36,8 @@ interface SpriteFrame {
   fx: number;
   /** 戴着圣诞帽：帽子比头顶高出多少（CSS 像素），头顶的特效要让开 */
   hat?: number;
+  /** 身体放在单独的 DOM 图层里（见 IconLayers），主画布上只需要画道具；null = 没有道具 */
+  props?: SpriteFrame | null;
 }
 
 interface Ghost {
@@ -52,13 +55,76 @@ const GHOST_LIFE = 0.12;
 /** 头顶的特效离身体中心至少多远（CSS 像素）：怎么转都不压到身体，戴着帽子再让出帽子的高度 */
 const headRoom = (pet: Pet, f: SpriteFrame) => Math.max(pet.halfW, pet.halfH + (f.hat ?? 0));
 
+/** 思考的三个点：中间那个的 x、没跳起来时的 y（设备像素）、现在亮着第几个 */
+const thinkDots = (pet: Pet, f: SpriteFrame, dpr: number): [cx: number, y: number, lit: number] => [
+  Math.round((pet.pos.x + pet.visOffset.x) * dpr),
+  Math.round((pet.pos.y + pet.visOffset.y - headRoom(pet, f)) * dpr - f.fx * 4),
+  Math.floor(pet.t * 3) % 3,
+];
+
 /** 附带独立皮肤一起画的宠物（兼容直接传 Pet，默认复用主宠皮肤） */
 export type ExtraPet = Pet | { pet: Pet; skin: Skin; clips?: Map<string, Clip> };
+
+/** 精灵画布里现在这幅画是照什么画出来的：下一帧输入没变就不用重画 */
+interface Drawn {
+  /** 必须完全一样的（颜色、贴图、动作帧……） */
+  exact: readonly unknown[];
+  /** 允许差一点点的几何量，见 sameDrawing 的 tolerance */
+  geo: ArrayLike<number>;
+  frame: SpriteFrame;
+}
 
 /** 一块精灵画布：宠物先画进这里，再贴到主画布上 */
 interface Target {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  drawn?: Drawn;
+}
+
+type Box = NonNullable<SpriteFrame['opaque']>;
+
+/** 平滑画风的包围盒（设备像素）：每个部件的四个角（含四角星自转与变形膨胀）变换到屏幕上 */
+function smoothBox(items: Item[], skin: Skin, m: Affine, icon?: IconFrame): Box {
+  const [gw, gh] = skin.grid;
+  const box: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const it of items) {
+    const starIcon = skin.sdf === 'star' && it.part ? icon : undefined;
+    const rot = starIcon ? it.rot + starIcon.rotation : it.rot;
+    const pad = starIcon ? starPop(starIcon.morph) * 1.08 : 1;
+    const hw = it.hw * pad;
+    const hh = it.hh * pad;
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    for (const [px, py] of [
+      [-hw, -hh],
+      [hw, -hh],
+      [-hw, hh],
+      [hw, hh],
+    ]) {
+      const p = apply(m, it.cx - gw / 2 + c * px - s * py, it.cy - gh / 2 + s * px + c * py);
+      box.x0 = Math.min(box.x0, p.x);
+      box.y0 = Math.min(box.y0, p.y);
+      box.x1 = Math.max(box.x1, p.x);
+      box.y1 = Math.max(box.y1, p.y);
+    }
+  }
+  return box;
+}
+
+/**
+ * 平滑画风：离上次画的样子差不到这么多设备像素就先不重画。悬浮、呼吸这种慢动作每帧只挪零点几个像素，
+ * 肉眼看不出来，重画一遍却要走完 WebKit 到窗口服务器的整条合成流程。
+ */
+const SMOOTH_TOLERANCE = 0.5;
+/** 像素画风本来就对齐到整像素：只容忍浮点误差 */
+const PIXEL_TOLERANCE = 1e-6;
+
+function sameDrawing(d: Drawn, exact: readonly unknown[], geo: ArrayLike<number>, tolerance: number): boolean {
+  if (d.exact.length !== exact.length || d.geo.length !== geo.length) return false;
+  for (let i = 0; i < exact.length; i++) if (d.exact[i] !== exact[i]) return false;
+  // 写成"不小于就算变了"：NaN 也算变了
+  for (let i = 0; i < geo.length; i++) if (!(Math.abs(d.geo[i] - geo[i]) < tolerance)) return false;
+  return true;
 }
 
 function makeTarget(): Target {
@@ -88,7 +154,7 @@ const NOTE = ['..##.', '..#.#', '..#..', '###..', '###..'];
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private sprite = document.createElement('canvas');
-  private sctx: CanvasRenderingContext2D;
+  private main: Target;
   private dpr = 1;
   private dirty: Rect[] = [];
   private frame: SpriteFrame | null = null;
@@ -99,18 +165,24 @@ export class Renderer {
   /** 平安夜和圣诞节：允许戴圣诞帽的皮肤都戴上（迷你 Clawd、驻场搭档一起） */
   christmas = false;
   private lastSig = '';
+  /** 平滑画风每重画一次精灵就换一个号，当 SpriteFrame.hash 用 */
+  private drawings = 0;
   private fullClear = true;
   /** 迷你 Clawd 或同屏二号角色：各有一块精灵画布 */
   private extras = new Map<Pet, Target>();
   /** 当前皮肤解码好了的播片 */
   private clips = new Map<string, Clip>();
+  private layers: IconLayers | null = null;
 
+  /** layerRoot：主画布下面的空容器。给了的话，四角星这类主宠的身体放进单独的图层，悬浮时不用重画 */
   constructor(
     private canvas: HTMLCanvasElement,
     private skin: Skin,
+    layerRoot?: HTMLElement,
   ) {
+    if (layerRoot) this.layers = new IconLayers(layerRoot);
     this.ctx = canvas.getContext('2d')!;
-    this.sctx = this.sprite.getContext('2d', { willReadFrequently: false })!;
+    this.main = { canvas: this.sprite, ctx: this.sprite.getContext('2d', { willReadFrequently: false })! };
     this.sprite.width = 128;
     this.sprite.height = 128;
   }
@@ -123,6 +195,7 @@ export class Renderer {
   setSkin(skin: Skin) {
     this.skin = skin;
     this.lastSig = '';
+    this.main.drawn = undefined;
     this.icons = new WeakMap();
     this.extras.clear();
     this.extraFrames.clear();
@@ -172,8 +245,12 @@ export class Renderer {
 
   /** extras：一起画的附加宠物（可自带独立皮肤，支持双宠/多宠同屏） */
   draw(pet: Pet, particles: ParticleSystem, T: Tuning, dt: number, extras: readonly ExtraPet[] = []) {
-    const main: Target = { canvas: this.sprite, ctx: this.sctx };
-    const frame = this.rasterize(pet, this.skin, T, main, this.clips);
+    const fast = Math.hypot(pet.vel.x, pet.vel.y) > T.trailSpeed;
+    const trailing = T.trail && fast && (pet.mode === 'air' || pet.mode === 'roll');
+    // 残影和激光要压在身体下面，残影还要照抄整只宠物：有它们的时候都画回主画布
+    const layers = trailing || this.ghosts.length || pet.beamEnd ? null : this.layers;
+    const frame = this.rasterize(pet, this.skin, T, this.main, this.clips, layers);
+    if (frame.props === undefined) this.layers?.hide();
     this.frame = frame;
     const extraList = extras.map((e) =>
       'pet' in e ? e : { pet: e, skin: this.skin, clips: undefined },
@@ -181,26 +258,36 @@ export class Renderer {
     const activeExtras = new Set(extraList.map((e) => e.pet));
     for (const p of this.extras.keys()) if (!activeExtras.has(p)) this.extras.delete(p);
     this.extraFrames.clear();
+    const drawnExtras: { pet: Pet; canvas: HTMLCanvasElement; skin: Skin; frame: SpriteFrame }[] = [];
+    for (const e of extraList) {
+      let t = this.extras.get(e.pet);
+      if (!t) this.extras.set(e.pet, (t = makeTarget()));
+      const f = this.rasterize(e.pet, e.skin, e.pet.tuning, t, e.clips);
+      this.extraFrames.set(e.pet, f);
+      drawnExtras.push({ pet: e.pet, canvas: t.canvas, skin: e.skin, frame: f });
+    }
 
-    const fast = Math.hypot(pet.vel.x, pet.vel.y) > T.trailSpeed;
-    if (T.trail && fast && (pet.mode === 'air' || pet.mode === 'roll')) this.pushGhost(frame);
+    if (trailing) this.pushGhost(frame);
     for (const g of this.ghosts) g.age += dt;
     while (this.ghosts.length && this.ghosts[0].age > GHOST_LIFE) this.ghostPool.push(this.ghosts.shift()!.canvas);
 
-    const showStars = pet.dizzy > 0.3 && pet.mode !== 'air' && pet.mode !== 'held';
+    const showStars = (p: Pet) => p.dizzy > 0.3 && p.mode !== 'air' && p.mode !== 'held';
     // Claude Code 在思考：头顶冒"……"
-    const showThink = pet.agentMood === 'thinking' && pet.emote === null && (pet.mode === 'idle' || pet.mode === 'walk');
+    const showThink = (p: Pet) => p.agentMood === 'thinking' && p.emote === null && (p.mode === 'idle' || p.mode === 'walk');
+    /** 每帧都在动的特效 */
+    const effects = (p: Pet) => showStars(p) || p.emote !== null || p.beamEnd !== null;
     const animated =
       this.ghosts.length > 0 ||
       (T.particles && particles.list.length > 0) ||
-      showStars ||
-      showThink ||
-      extraList.length > 0 ||
-      pet.emote !== null ||
-      pet.beamEnd !== null ||
+      effects(pet) ||
+      extraList.some((e) => effects(e.pet)) ||
       T.showHitbox ||
       T.showVelocity;
-    const sig = `${frame.ox},${frame.oy},${frame.w},${frame.h},${frame.up},${frame.hash}`;
+    const picture = (f: SpriteFrame): string =>
+      f.props === undefined ? `${f.ox},${f.oy},${f.w},${f.h},${f.up},${f.hash}` : `layered ${f.props ? picture(f.props) : ''}`;
+    const signature = (p: Pet, f: SpriteFrame) =>
+      `${picture(f)}${showThink(p) ? `,${thinkDots(p, f, this.dpr).join()}` : ''}`;
+    const sig = [signature(pet, frame), ...drawnExtras.map((e) => signature(e.pet, e.frame))].join(';');
     if (!animated && !this.fullClear && sig === this.lastSig) return;
     this.lastSig = animated ? '' : sig;
 
@@ -221,35 +308,25 @@ export class Renderer {
     ctx.globalAlpha = 1;
     // 激光压在宠物下面：杖尖的星星盖住光束的起点
     if (pet.beamEnd) this.drawBeam(pet, frame, this.skin);
-    this.blit(this.sprite, frame.ox, frame.oy, frame.w, frame.h, frame.up);
-    const drawnExtras: { pet: Pet; skin: Skin; frame: SpriteFrame }[] = [];
-    for (const e of extraList) {
-      let t = this.extras.get(e.pet);
-      if (!t) this.extras.set(e.pet, (t = makeTarget()));
-      const f = this.rasterize(e.pet, e.skin, e.pet.tuning, t, e.clips);
-      this.extraFrames.set(e.pet, f);
-      if (e.pet.beamEnd) this.drawBeam(e.pet, f, e.skin);
-      this.blit(t.canvas, f.ox, f.oy, f.w, f.h, f.up);
-      drawnExtras.push({ pet: e.pet, skin: e.skin, frame: f });
+    const own = frame.props === undefined ? frame : frame.props;
+    if (own) this.blit(this.sprite, own.ox, own.oy, own.w, own.h, own.up);
+    for (const { pet: p, canvas, skin, frame: f } of drawnExtras) {
+      if (p.beamEnd) this.drawBeam(p, f, skin);
+      this.blit(canvas, f.ox, f.oy, f.w, f.h, f.up);
     }
 
     if (T.particles) this.drawParticles(particles, frame.fx);
-    if (showStars) this.drawStars(pet, frame, this.skin);
-    if (pet.emote) this.drawEmote(pet, frame);
-    if (showThink) this.drawThink(pet, frame);
-    for (const e of drawnExtras) {
-      if (e.pet.dizzy > 0.3 && e.pet.mode !== 'air' && e.pet.mode !== 'held') this.drawStars(e.pet, e.frame, e.skin);
+    for (const e of [{ pet, skin: this.skin, frame }, ...drawnExtras]) {
+      if (showStars(e.pet)) this.drawStars(e.pet, e.frame, e.skin);
       if (e.pet.emote) this.drawEmote(e.pet, e.frame);
-      if (e.pet.agentMood === 'thinking' && e.pet.emote === null && (e.pet.mode === 'idle' || e.pet.mode === 'walk')) {
-        this.drawThink(e.pet, e.frame);
-      }
+      if (showThink(e.pet)) this.drawThink(e.pet, e.frame);
     }
     if (T.showHitbox || T.showVelocity) this.drawDebug(pet, T);
   }
 
   // ---------- 精灵栅格化 ----------
 
-  private rasterize(pet: Pet, skin: Skin, T: Tuning, target: Target, clips?: Map<string, Clip>): SpriteFrame {
+  private rasterize(pet: Pet, skin: Skin, T: Tuning, target: Target, clips?: Map<string, Clip>, layers?: IconLayers | null): SpriteFrame {
     const clip = pet.mode === 'clip' && pet.clip !== null ? clips?.get(pet.clip) : undefined;
     if (clip) return this.drawClip(pet, skin, T, target, clip);
     const pose = computePose(pet, skin);
@@ -258,7 +335,7 @@ export class Renderer {
       const frame = this.drawMotion(pet, skin, T, target, pose);
       if (frame) return frame;
     }
-    if (!skin.pixelArt) return this.drawSmooth(pet, skin, T, target, pose);
+    if (!skin.pixelArt) return this.drawSmooth(pet, skin, T, target, pose, layers);
     const dpr = this.dpr;
     const up = spritePixel(T, dpr);
     const unitCss = cellSize(T, dpr);
@@ -291,6 +368,8 @@ export class Renderer {
     const torsoed = new Uint8Array(n);
     const mirrored = new Uint8Array(n);
     const colors = new Uint32Array(n);
+    /** 每项在屏幕上的包围盒 x0 y0 x1 y1（设备像素） */
+    const boxes = new Float64Array(n * 4);
     const bitmaps: ({ w: number; h: number; data: Uint32Array } | null)[] = new Array(n).fill(null);
     let minX = Infinity;
     let minY = Infinity;
@@ -341,6 +420,10 @@ export class Renderer {
       const pvy = (pivot ? pivot[1] : y + h / 2) + pp.dy - gh / 2;
       joints.set([c, sn, pvx, pvy], i * 4);
       torsoed[i] = followTorso ? 1 : 0;
+      let bx0 = Infinity;
+      let by0 = Infinity;
+      let bx1 = -Infinity;
+      let by1 = -Infinity;
       for (const [qx, qy] of [
         [cx - hw, cy - hh],
         [cx + hw, cy - hh],
@@ -357,17 +440,38 @@ export class Renderer {
         }
         if (pose.clipFloor && py > gh / 2) py = gh / 2;
         const p = apply(m, px, py);
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y > maxY) maxY = p.y;
+        if (p.x < bx0) bx0 = p.x;
+        if (p.y < by0) by0 = p.y;
+        if (p.x > bx1) bx1 = p.x;
+        if (p.y > by1) by1 = p.y;
       }
+      boxes.set([bx0, by0, bx1, by1], i * 4);
+      if (bx0 < minX) minX = bx0;
+      if (by0 < minY) minY = by0;
+      if (bx1 > maxX) maxX = bx1;
+      if (by1 > maxY) maxY = by1;
     }
 
     const ox = ax - Math.ceil((ax - minX) / up) * up;
     const oy = ay - Math.ceil((ay - minY) / up) * up;
     const W = Math.min(512, Math.max(1, Math.ceil((maxX - ox) / up)));
     const H = Math.min(512, Math.max(1, Math.ceil((maxY - oy) / up)));
+
+    // 采样只看相对宠物中心的位置，所以姿势没变时原地不动、整像素平移都能接着用上一帧的图
+    const exact = [skin, up, W, H, ox - ax, oy - ay, mirrorSkin, pose.clipFloor, ...bitmaps.map((b) => b?.data)];
+    const geo = Float64Array.of(
+      m.a, m.b, m.c, m.d, m.e - ax, m.f - ay, t.dx, t.dy, t.sx, t.sy, t.rot, tax, tay,
+      ...rects, ...joints, ...torsoed, ...colors,
+    );
+    const hatRise = hat ? { hat: SANTA_HAT_RISE * unitCss } : {};
+    const last = target.drawn;
+    if (last && sameDrawing(last, exact, geo, PIXEL_TOLERANCE)) {
+      const f = last.frame;
+      const [dx, dy] = [ox - f.ox, oy - f.oy];
+      const o = f.opaque;
+      const opaque = o && { x0: o.x0 + dx, y0: o.y0 + dy, x1: o.x1 + dx, y1: o.y1 + dy };
+      return { ox, oy, up, w: W, h: H, m, opaque, hash: f.hash, fx: up, ...hatRise };
+    }
 
     if (target.canvas.width < W || target.canvas.height < H) {
       target.canvas.width = Math.max(target.canvas.width, W);
@@ -382,125 +486,169 @@ export class Renderer {
     let ox1 = -Infinity;
     let oy1 = -Infinity;
 
-    for (let j = 0; j < H; j++) {
-      const py = oy + (j + 0.5) * up;
-      for (let i = 0; i < W; i++) {
-        const px = ox + (i + 0.5) * up;
-        const lx = inv.a * px + inv.c * py + inv.e;
-        const ly = inv.b * px + inv.d * py + inv.f;
-        if (pose.clipFloor && ly > gh / 2) continue;
-        // 撤掉躯干变换后的坐标：跟躯干走的部件都在这个坐标系里比
-        const dlx = lx - t.dx - tax;
-        const dly = ly - t.dy - tay;
-        const tx = tax + (tc * dlx + tsn * dly) / t.sx;
-        const ty = tay + (-tsn * dlx + tc * dly) / t.sy;
-        let color = 0;
-        for (let k = n - 1; k >= 0 && !color; k--) {
-          const b = k * 4;
-          let qx = torsoed[k] ? tx : lx;
-          let qy = torsoed[k] ? ty : ly;
-          const sn = joints[b + 1];
+    // 从最底下的部件往上画，后画的盖住先画的。每个部件只看自己包围盒里的像素：
+    // 降落伞、潜水的水花这些由上百个小方块拼成，不能让每个像素都把所有方块问一遍
+    // 正着站的时候（绝大多数时候）横竖互不相干：每列、每行各判断一次就知道要填哪一块
+    const upright = m.b === 0 && m.c === 0 && tsn === 0;
+    const cols = new Int32Array(W);
+    for (let k = 0; k < n; k++) {
+      const b = k * 4;
+      const i0 = Math.max(0, Math.floor((boxes[b] - ox) / up) - 1);
+      const j0 = Math.max(0, Math.floor((boxes[b + 1] - oy) / up) - 1);
+      const i1 = Math.min(W - 1, Math.ceil((boxes[b + 2] - ox) / up) + 1);
+      const j1 = Math.min(H - 1, Math.ceil((boxes[b + 3] - oy) / up) + 1);
+      const c = joints[b];
+      const sn = joints[b + 1];
+      const bm = bitmaps[k];
+      if (upright && sn === 0) {
+        const [x0, y0, x1, y1] = [rects[b], rects[b + 1], rects[b + 2], rects[b + 3]];
+        // 每列取贴图的第几列；-1 = 不在部件里
+        let any = false;
+        for (let i = i0; i <= i1; i++) {
+          let qx = inv.a * (ox + (i + 0.5) * up) + inv.e;
+          if (torsoed[k]) qx = tax + (tc * (qx - t.dx - tax)) / t.sx;
+          cols[i] = -1;
+          if (!(qx >= x0 && qx < x1)) continue;
+          any = true;
+          const u = bm ? Math.min(bm.w - 1, Math.floor(((qx - x0) / (x1 - x0)) * bm.w)) : 0;
+          cols[i] = bm && mirrored[k] ? bm.w - 1 - u : u;
+        }
+        for (let j = j0; any && j <= j1; j++) {
+          let qy = inv.d * (oy + (j + 0.5) * up) + inv.f;
+          if (pose.clipFloor && qy > gh / 2) continue;
+          if (torsoed[k]) qy = tay + (tc * (qy - t.dy - tay)) / t.sy;
+          if (!(qy >= y0 && qy < y1)) continue;
+          const row = bm ? Math.min(bm.h - 1, Math.floor(((qy - y0) / (y1 - y0)) * bm.h)) * bm.w : 0;
+          for (let i = i0; i <= i1; i++) {
+            if (cols[i] < 0) continue;
+            const color = bm ? bm.data[row + cols[i]] : colors[k];
+            if (color) buf[j * W + i] = color;
+          }
+        }
+        continue;
+      }
+      for (let j = j0; j <= j1; j++) {
+        const py = oy + (j + 0.5) * up;
+        for (let i = i0; i <= i1; i++) {
+          const px = ox + (i + 0.5) * up;
+          let qx = inv.a * px + inv.c * py + inv.e;
+          let qy = inv.b * px + inv.d * py + inv.f;
+          if (pose.clipFloor && qy > gh / 2) continue;
+          if (torsoed[k]) {
+            // 撤掉躯干变换：跟躯干走的部件都在这个坐标系里比
+            const dlx = qx - t.dx - tax;
+            const dly = qy - t.dy - tay;
+            qx = tax + (tc * dlx + tsn * dly) / t.sx;
+            qy = tay + (-tsn * dlx + tc * dly) / t.sy;
+          }
           if (sn !== 0) {
             // 撤掉绕关节的旋转
-            const c = joints[b];
             const dx = qx - joints[b + 2];
             const dy = qy - joints[b + 3];
             qx = joints[b + 2] + c * dx + sn * dy;
             qy = joints[b + 3] - sn * dx + c * dy;
           }
           if (!(qx >= rects[b] && qx < rects[b + 2] && qy >= rects[b + 1] && qy < rects[b + 3])) continue;
-          const bm = bitmaps[k];
-          if (!bm) {
-            color = colors[k];
-            continue;
+          let color = colors[k];
+          if (bm) {
+            // 像素图：透明的地方露出下面的部件（侧视镜像时横向反转采样）
+            const u0 = Math.min(bm.w - 1, Math.floor(((qx - rects[b]) / (rects[b + 2] - rects[b])) * bm.w));
+            const u = mirrored[k] ? bm.w - 1 - u0 : u0;
+            const v = Math.min(bm.h - 1, Math.floor(((qy - rects[b + 1]) / (rects[b + 3] - rects[b + 1])) * bm.h));
+            color = bm.data[v * bm.w + u];
           }
-          // 像素图：透明的地方露出下面的部件（侧视镜像时横向反转采样）
-          const u0 = Math.min(bm.w - 1, Math.floor(((qx - rects[b]) / (rects[b + 2] - rects[b])) * bm.w));
-          const u = mirrored[k] ? bm.w - 1 - u0 : u0;
-          const v = Math.min(bm.h - 1, Math.floor(((qy - rects[b + 1]) / (rects[b + 3] - rects[b + 1])) * bm.h));
-          color = bm.data[v * bm.w + u];
-        }
-        if (color) {
-          buf[j * W + i] = color;
-          if (i < ox0) ox0 = i;
-          if (i > ox1) ox1 = i;
-          if (j < oy0) oy0 = j;
-          if (j > oy1) oy1 = j;
-          hash = Math.imul(hash ^ (j * W + i) ^ color, 16777619);
+          if (color) buf[j * W + i] = color;
         }
       }
     }
-    target.ctx.putImageData(img, 0, 0);
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++) {
+        const color = buf[j * W + i];
+        if (!color) continue;
+        if (i < ox0) ox0 = i;
+        if (i > ox1) ox1 = i;
+        if (j < oy0) oy0 = j;
+        if (j > oy1) oy1 = j;
+        hash = Math.imul(hash ^ (j * W + i) ^ color, 16777619);
+      }
+    }
+    // 姿势动了一点点、落到像素格上却还是同一幅图：画布里已经是它了，不用再传一遍
+    const same = last && last.exact[0] === skin && last.frame.w === W && last.frame.h === H && last.frame.hash === hash >>> 0;
+    if (!same) target.ctx.putImageData(img, 0, 0);
 
     const opaque =
       ox1 >= ox0
         ? { x0: ox + ox0 * up, y0: oy + oy0 * up, x1: ox + (ox1 + 1) * up, y1: oy + (oy1 + 1) * up }
         : null;
-    return { ox, oy, up, w: W, h: H, m, opaque, hash: hash >>> 0, fx: up, ...(hat ? { hat: SANTA_HAT_RISE * unitCss } : {}) };
+    const frame: SpriteFrame = { ox, oy, up, w: W, h: H, m, opaque, hash: hash >>> 0, fx: up, ...hatRise };
+    target.drawn = { exact, geo, frame };
+    return frame;
   }
 
   /** 平滑画风：画进精灵画布，1 个精灵像素 = 1 个设备像素 */
-  private drawSmooth(pet: Pet, skin: Skin, T: Tuning, target: Target, pose: Pose): SpriteFrame {
+  private drawSmooth(pet: Pet, skin: Skin, T: Tuning, target: Target, pose: Pose, layers?: IconLayers | null): SpriteFrame {
     const dpr = this.dpr;
     const unit = cellSize(T, dpr, false);
     const m = mul(scale(dpr), bodyTransform(pet, unit, skin.category));
     const items = layoutItems(skin, pose);
-    const [gw, gh] = skin.grid;
 
-    let icon;
+    let icon: IconFrame | undefined;
     if (skin.sdf) {
       let animator = this.icons.get(pet);
       if (!animator) this.icons.set(pet, (animator = new IconAnimator()));
       icon = animator.sample(pet, pose, skin.sdf);
     }
 
-    // 包围盒（设备像素）：每个部件的四个角（含四角星自转与变形膨胀）变换到屏幕上
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let hash = 2166136261;
-    for (const it of items) {
-      const starIcon = skin.sdf === 'star' && it.part ? icon : undefined;
-      const rot = starIcon ? it.rot + starIcon.rotation : it.rot;
-      const pad = starIcon ? starPop(starIcon.morph) * 1.08 : 1;
-      const hw = it.hw * pad;
-      const hh = it.hh * pad;
-      const c = Math.cos(rot);
-      const s = Math.sin(rot);
-      for (const [px, py] of [
-        [-hw, -hh],
-        [hw, -hh],
-        [-hw, hh],
-        [hw, hh],
-      ]) {
-        const p = apply(m, it.cx - gw / 2 + c * px - s * py, it.cy - gh / 2 + s * px + c * py);
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y > maxY) maxY = p.y;
-      }
-      for (const v of [it.cx, it.cy, it.hw, it.hh, it.rot, it.rgba, it.closed ? 1 : 0]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
+    if (layers && skin.sdf && icon && skin.parts.length === 1) {
+      const [body, ...props] = items;
+      const [gw, gh] = skin.grid;
+      layers.show(
+        skin.sdf,
+        icon,
+        mul(m, mul(translate(body.cx - gw / 2, body.cy - gh / 2), mul(rotate(body.rot), scale(body.hw, body.hh)))),
+        dpr,
+      );
+      // 位置每帧都是准的：可点击区域、头顶的特效照常跟着走
+      const box = smoothBox(items, skin, m, icon);
+      const frame = this.smoothFrame(box, m, spritePixel(T, dpr), 0);
+      return { ...frame, props: props.length ? this.paintSmooth(props, skin, target, m, unit, T) : null };
     }
-    for (const v of [m.a, m.b, m.c, m.d, m.e, m.f]) hash = Math.imul(hash ^ Math.round(v * 64), 16777619);
-    if (icon) hash = hashIcon(icon, hash);
+    return this.paintSmooth(items, skin, target, m, unit, T, icon);
+  }
 
-    const ox = Math.floor(minX) - 1;
-    const oy = Math.floor(minY) - 1;
-    const W = Math.min(2048, Math.max(1, Math.ceil(maxX) + 1 - ox));
-    const H = Math.min(2048, Math.max(1, Math.ceil(maxY) + 1 - oy));
-    if (target.canvas.width < W || target.canvas.height < H) {
-      target.canvas.width = Math.max(target.canvas.width, W);
-      target.canvas.height = Math.max(target.canvas.height, H);
+  private smoothFrame(box: Box, m: Affine, fx: number, hash: number): SpriteFrame {
+    const ox = Math.floor(box.x0) - 1;
+    const oy = Math.floor(box.y0) - 1;
+    const w = Math.min(2048, Math.max(1, Math.ceil(box.x1) + 1 - ox));
+    const h = Math.min(2048, Math.max(1, Math.ceil(box.y1) + 1 - oy));
+    return { ox, oy, up: 1, w, h, m, opaque: Number.isFinite(box.x0) ? box : null, hash, fx };
+  }
+
+  /** 把这些部件画进精灵画布；和上次差不到 SMOOTH_TOLERANCE 就接着用上次的 */
+  private paintSmooth(items: Item[], skin: Skin, target: Target, m: Affine, unit: number, T: Tuning, icon?: IconFrame): SpriteFrame {
+    // 几何量都折算成设备像素：宠物中心到最远的角大约 reach 像素，转 1 弧度、放大 1 倍那里就挪这么多
+    const px = unit * this.dpr;
+    const cells = Math.hypot(...skin.grid) / 2;
+    const exact: unknown[] = [skin, spriteRevision(), !!icon];
+    const geo: number[] = [m.a * cells, m.b * cells, m.c * cells, m.d * cells, m.e, m.f];
+    for (const it of items) {
+      exact.push(it.part, it.rgba, !!it.closed);
+      geo.push(it.cx * px, it.cy * px, it.hw * px, it.hh * px, it.rot * Math.hypot(it.hw, it.hh) * px);
+    }
+    if (icon) for (const v of Object.values(icon)) geo.push(v * cells * px);
+    if (target.drawn && sameDrawing(target.drawn, exact, geo, SMOOTH_TOLERANCE)) return target.drawn.frame;
+
+    const frame = this.smoothFrame(smoothBox(items, skin, m, icon), m, spritePixel(T, this.dpr), ++this.drawings);
+    if (target.canvas.width < frame.w || target.canvas.height < frame.h) {
+      target.canvas.width = Math.max(target.canvas.width, frame.w);
+      target.canvas.height = Math.max(target.canvas.height, frame.h);
     }
     const g = target.ctx;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, W, H);
-    drawItems(g, items, skin, m, ox, oy, icon);
-    hash = Math.imul(hash ^ spriteRevision(), 16777619);
-
-    const opaque = Number.isFinite(minX) ? { x0: minX, y0: minY, x1: maxX, y1: maxY } : null;
-    return { ox, oy, up: 1, w: W, h: H, m, opaque, hash: hash >>> 0, fx: spritePixel(T, dpr) };
+    g.clearRect(0, 0, frame.w, frame.h);
+    drawItems(g, items, skin, m, frame.ox, frame.oy, icon);
+    target.drawn = { exact, geo, frame };
+    return frame;
   }
 
   /** 拟人动作图集跟随真实的抛掷、自转、贴墙、碰撞回弹，不是独立播放的装饰。 */
@@ -554,6 +702,17 @@ export class Renderer {
     const maxY = Math.max(...corners.map((p) => p.y)) + unit;
     const ox = Math.floor(minX), oy = Math.floor(minY);
     const W = Math.min(2048, Math.ceil(maxX) - ox + 1), H = Math.min(2048, Math.ceil(maxY) - oy + 1);
+    const props = layoutItems(skin, pose).filter((i) => !i.part);
+    // 同一索引的不同动作不能复用上一动作的画面。
+    const exact = [skin, name, index, frame.image, mirror, spriteRevision(), ...props.map((p) => p.rgba)];
+    const px = unit * this.dpr;
+    const reach = (Math.hypot(w, h) / 2);
+    const geo = [
+      m.a * reach, m.b * reach, m.c * reach, m.d * reach, m.e, m.f, x0 * px, y * px, w * px, h * px,
+      ...props.flatMap((p) => [p.cx * px, p.cy * px, p.hw * px, p.hh * px]),
+    ];
+    if (target.drawn && sameDrawing(target.drawn, exact, geo, SMOOTH_TOLERANCE)) return target.drawn.frame;
+    // 改尺寸会清空画布，要等确定重画了再改
     if (target.canvas.width < W || target.canvas.height < H) {
       target.canvas.width = Math.max(target.canvas.width, W); target.canvas.height = Math.max(target.canvas.height, H);
     }
@@ -564,13 +723,10 @@ export class Renderer {
     g.imageSmoothingEnabled = skin.smoothSampling ?? false;
     g.drawImage(frame.image, frame.box.x, frame.box.y, frame.box.w, frame.box.h, x, y, w, h);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const props = layoutItems(skin, pose).filter((i) => !i.part);
     drawItems(g, props, skin, m, ox, oy);
-    let hash = 2166136261;
-    for (const n of [index, mirror ? 1 : 0, x0, y, w, h, m.a, m.b, m.c, m.d, m.e, m.f, spriteRevision(), ...props.flatMap((p) => [p.cx, p.cy, p.hw, p.hh, p.rgba])]) hash = Math.imul(hash ^ Math.round(n * 1000), 16777619);
-    // 同一索引的不同动作不能复用上一动作的画面。
-    for (const c of name) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
-    return { ox, oy, up: 1, w: W, h: H, m, opaque: { x0: minX, y0: minY, x1: maxX, y1: maxY }, hash: hash >>> 0, fx: spritePixel(T, this.dpr) };
+    const drawn: SpriteFrame = { ox, oy, up: 1, w: W, h: H, m, opaque: { x0: minX, y0: minY, x1: maxX, y1: maxY }, hash: ++this.drawings, fx: spritePixel(T, this.dpr) };
+    target.drawn = { exact, geo, frame: drawn };
+    return drawn;
   }
 
   /**
@@ -587,12 +743,15 @@ export class Renderer {
       target.canvas.width = Math.max(target.canvas.width, clip.w);
       target.canvas.height = Math.max(target.canvas.height, clip.h);
     }
-    target.ctx.putImageData(f.image, 0, 0);
+    const exact = [f.image];
+    if (!target.drawn || !sameDrawing(target.drawn, exact, [], 0)) target.ctx.putImageData(f.image, 0, 0);
     const b = f.box;
     const opaque = b ? { x0: ox + b.x0 * up, y0: oy + b.y0 * up, x1: ox + b.x1 * up, y1: oy + b.y1 * up } : null;
     const hash = Math.imul(clip.frames.indexOf(f) + 1, 2654435761) >>> 0;
     const m = mul(scale(dpr), bodyTransform(pet, cellSize(T, dpr, skin.pixelArt), skin.category));
-    return { ox, oy, up, w: clip.w, h: clip.h, m, opaque, hash, fx: spritePixel(T, dpr) };
+    const frame: SpriteFrame = { ox, oy, up, w: clip.w, h: clip.h, m, opaque, hash, fx: spritePixel(T, dpr) };
+    target.drawn = { exact, geo: [], frame };
+    return frame;
   }
 
   private blit(src: HTMLCanvasElement, ox: number, oy: number, w: number, h: number, up: number) {
@@ -846,9 +1005,7 @@ export class Renderer {
     const ctx = this.ctx;
     const d = this.dpr;
     const u = f.fx;
-    const cx = Math.round((pet.pos.x + pet.visOffset.x) * d);
-    const y = Math.round((pet.pos.y + pet.visOffset.y - headRoom(pet, f)) * d - u * 4);
-    const lit = Math.floor(pet.t * 3) % 3;
+    const [cx, y, lit] = thinkDots(pet, f, d);
     const o = Math.max(1, Math.round(u / 2));
     for (let i = 0; i < 3; i++) {
       const x = cx + (i - 1) * 3 * u - Math.round(u / 2);

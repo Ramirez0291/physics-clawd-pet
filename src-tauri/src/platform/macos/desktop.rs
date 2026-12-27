@@ -12,7 +12,8 @@ use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{
     kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID, CGEvent,
-    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    CGEventSource, CGEventSourceStateID, CGMouseButton, CGRectMakeWithDictionaryRepresentation,
+    CGWindowListCopyWindowInfo, CGWindowListOption,
 };
 
 use crate::desktop::{Rect, Screen, WinInfo};
@@ -79,6 +80,13 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     let p = CGEvent::location(Some(&event));
     let s = scale();
     Some(((p.x * s).round() as i32, (p.y * s).round() as i32))
+}
+
+/// 鼠标左键或右键正按着（整个系统的）
+pub fn mouse_pressed() -> bool {
+    [CGMouseButton::Left, CGMouseButton::Right]
+        .into_iter()
+        .any(|b| CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, b))
 }
 
 /// All displays, in one coordinate system even when their backing scales differ.
@@ -159,9 +167,9 @@ pub fn frame_bounds(id: isize) -> Option<Rect> {
 }
 
 /// 所有可见的窗口，按 Z 序从上到下排列。`skip` 是我们自己的覆盖层。
-pub fn visible_windows(skip: isize) -> Vec<WinInfo> {
+/// `areas`：最近一次的屏幕列表。现查要切到主线程，这里调得太勤，不值得。
+pub fn visible_windows(skip: isize, areas: &[Screen]) -> Vec<WinInfo> {
     let s = scale();
-    let areas = screens();
     let mut out = Vec::new();
     for d in on_screen_windows() {
         let Some(id) = int(&d, unsafe { kCGWindowNumber }).map(|n| n as isize) else { continue };
@@ -219,7 +227,7 @@ pub fn window_for_pids(pids: &[u32]) -> Option<isize> {
 }
 
 /// Check the frontmost ordinary window on each display independently.
-pub fn fullscreen_monitors(skip: isize) -> Vec<Rect> {
+pub fn fullscreen_monitors(skip: isize, screens: &[Screen]) -> Vec<Rect> {
     let windows: Vec<Rect> = on_screen_windows()
         .iter()
         .filter(|d| int(d, unsafe { kCGWindowNumber }) != Some(skip as i64))
@@ -227,7 +235,7 @@ pub fn fullscreen_monitors(skip: isize) -> Vec<Rect> {
         .filter(|d| !float(d, unsafe { kCGWindowAlpha }).is_some_and(|a| a <= 0.0))
         .filter_map(|d| bounds(d).map(|b| to_rect(b, 1.0)))
         .collect();
-    covered_monitors(&screens(), &windows)
+    covered_monitors(screens, &windows)
 }
 
 fn covered_monitors(screens: &[Screen], windows: &[Rect]) -> Vec<Rect> {

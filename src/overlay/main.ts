@@ -41,6 +41,15 @@ import { FactionSquad, type SquadRosterItem } from './squad';
 /** 这些状态下动作幅度小，可以降帧省电 */
 const CALM_MODES = new Set(['idle', 'walk', 'laptop', 'stocks', 'coin', 'sign', 'read', 'write', 'guard', 'think', 'perch', 'peek', 'scroll', 'gossip', 'sleep']);
 
+/** 这只宠物动作幅度小，没有正在回弹、弹跳的地方 */
+const petCalm = (p: Pet) =>
+  CALM_MODES.has(p.mode) &&
+  p.emote === null &&
+  p.hitstop <= 0 &&
+  Math.abs(p.squash) < 0.01 &&
+  Math.abs(p.visRot) < 0.01 &&
+  Math.hypot(p.visOffset.x, p.visOffset.y) < 0.5;
+
 /** 固定物理步长：与显示器刷新率无关 */
 const STEP = 1 / 120;
 const MAX_STEPS = 24;
@@ -125,7 +134,7 @@ async function main() {
   const pet = new Pet(tuning, skin.grid, screens);
   const space = new CompanionSpace(pet);
   const particles = new ParticleSystem();
-  const renderer = new Renderer(canvas, skin);
+  const renderer = new Renderer(canvas, skin, document.getElementById('layers')!);
   /** Claude Code 的子代理：迷你 Clawd */
   const minis = new Minis(pet, particles, () => ({
     pixelArt: skin.pixelArt,
@@ -623,21 +632,16 @@ async function main() {
   let hover = false;
   let hitSentAt = 0;
 
-  /** 没有任何东西在动：可以降帧省电 */
+  /** 没有任何东西在动：可以降帧省电。搭档和迷你 Clawd 也按同样的标准看：Claude 干活时它们一待就是半天 */
   const calm = () =>
     !drag &&
     !carrierMoving() &&
-    !minis.active &&
-    !squad.active &&
-    CALM_MODES.has(pet.mode) &&
     // 睡觉一直在冒 Z，飘得很慢，不用为它满帧跑
     particles.list.every((p) => p.kind === 'zzz') &&
     !renderer.animating &&
-    pet.emote === null &&
-    pet.hitstop <= 0 &&
-    Math.abs(pet.squash) < 0.01 &&
-    Math.abs(pet.visRot) < 0.01 &&
-    Math.hypot(pet.visOffset.x, pet.visOffset.y) < 0.5;
+    petCalm(pet) &&
+    squad.pets.every(petCalm) &&
+    minis.pets.every(petCalm);
 
   const schedule = () => {
     if (calm() && tuning.idleFps < 100) {
@@ -748,7 +752,8 @@ async function main() {
     const cursor: Vec2 | null = host.cursor();
     if (!drag) {
       hover = host.hovering();
-      canvas.style.cursor = hover ? 'grab' : '';
+      const style = hover ? 'grab' : '';
+      if (canvas.style.cursor !== style) canvas.style.cursor = style;
     }
 
     // 追踪脚下的窗口（主宠优先，否则追踪驻场搭档脚下的窗口；离开后再追 0.6 秒）

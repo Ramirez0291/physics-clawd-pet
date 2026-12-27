@@ -199,6 +199,12 @@ function codeLine(seed: number, i: number) {
   };
 }
 
+/**
+ * 敲代码敲到第几下了。手、屏幕上的字、光标都跟着它走：敲一下出一个字，
+ * 画面每秒也只变 16 次；各走各的节拍的话，几乎每帧都有东西在变，每帧都得重画。
+ */
+const keystrokes = (pet: Pet) => Math.max(0, Math.floor((pet.modeTime - 0.5) * 16));
+
 /** 笔记本：底座贴着地面，屏幕朝外摆在 dir 那一侧。inset：往身体那边挪几个道具像素 */
 function laptopProps(pet: Pet, grid: [number, number], out: Prop[], inset = 0) {
   const open = laptopOpen(pet);
@@ -231,7 +237,8 @@ function laptopProps(pet: Pet, grid: [number, number], out: Prop[], inset = 0) {
   if (pet.mode === 'laptop') {
     // 敲代码：一个字一个字打出来，写满了往上滚
     const seed = Math.floor(pet.modeDuration * 1000);
-    let typed = Math.max(0, Math.floor((pet.modeTime - 0.5) * 16));
+    const keys = keystrokes(pet);
+    let typed = keys;
     const lines: { line: ReturnType<typeof codeLine>; shown: number }[] = [];
     for (let i = 0; typed >= 0 && i < 1000; i++) {
       const line = codeLine(seed, i);
@@ -252,7 +259,7 @@ function laptopProps(pet: Pet, grid: [number, number], out: Prop[], inset = 0) {
       if (rest > 0) put(x0 + line.kw + 1, y, rest, 1, line.restColor);
       caret = { x: x0 + shown, y };
     }
-    if (Math.floor(pet.t * 3) % 2 === 0) put(Math.min(sw - 1, caret.x), caret.y, 1, 1, C.caret);
+    if (Math.floor(keys / 5) % 2 === 0) put(Math.min(sw - 1, caret.x), caret.y, 1, 1, C.caret);
     return;
   }
 
@@ -1613,7 +1620,7 @@ export function computePose(pet: Pet, skin: Skin): Pose {
       if (mood < -0.25) torso.dx = Math.sin(t * 40) * 0.25;
       let tap = 0;
       if (open >= 0.95) {
-        if (pet.mode === 'laptop') tap = (Math.floor(t * 14) % 2) * 0.67;
+        if (pet.mode === 'laptop') tap = (keystrokes(pet) % 2) * 0.67;
         else if (Math.sin(t * 5) > 0.8) tap = 0.67;
       }
       each((pp, part) => {
@@ -1626,7 +1633,8 @@ export function computePose(pet: Pet, skin: Skin): Pose {
         } else if (mood > 0.25) {
           pp.dy = -2.5; // 涨了！挥拳
         } else {
-          pp.dy = Math.sin(t * 2) * 0.5;
+          // 闲着的那只手慢慢晃。敲代码时也踩着敲键的节拍挪，不然每帧都差一丁点，整只都得重新采样
+          pp.dy = Math.sin((pet.mode === 'laptop' ? t - ((pet.modeTime - 0.5) % (1 / 16)) : t) * 2) * 0.5;
         }
       });
       if (open > 0.5) look = { x: pet.dir, y: 0.6 };

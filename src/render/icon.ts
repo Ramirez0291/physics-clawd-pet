@@ -1,4 +1,4 @@
-import { approach, clamp, lerp, wrapAngle } from '../engine/math';
+import { type Affine, approach, clamp, lerp, mul, rotate, scale, translate, wrapAngle } from '../engine/math';
 import type { Pet } from '../engine/pet';
 import type { Pose } from '../engine/pose';
 import type { SdfShape } from '../skin/types';
@@ -268,49 +268,39 @@ export class IconAnimator {
 
 export type IconFrame = ReturnType<IconAnimator['sample']>;
 
-/** 零分配哈希：替代 Object.values(icon)，供渲染器脏帧判定使用。 */
-export function hashIcon(f: IconFrame, hash: number): number {
-  const mix = (v: number) => {
-    hash = Math.imul(hash ^ Math.round(v * 1024), 16777619);
-  };
-  mix(f.x); mix(f.y); mix(f.mx); mix(f.my);
-  mix(f.left); mix(f.right); mix(f.arc); mix(f.smile); mix(f.mouth);
-  mix(f.tilt); mix(f.terminal); mix(f.morph);
-  mix(f.blush); mix(f.flatTop); mix(f.eyeWide); mix(f.mouthShift); mix(f.mouthScale); mix(f.tongue);
-  mix(f.blink); mix(f.cursor); mix(f.rotation);
-  return hash;
+/** 静止的两个轮廓用大图；变形中间态一闪而过，用小图就够 */
+const STILL_SIZE = 320;
+const MORPH_SIZE = 160;
+/**
+ * 每个轮廓每一级变形的贴图，算过一次就留着：在 WebKit 里算一张大图要 10 毫秒左右，而同一段变形每十几秒就播一遍。
+ * 全部留下也只有 63 张小图（约 6 MB）。
+ */
+const textures = new Map<string, HTMLCanvasElement>();
+const fields = new Map<string, { field: ReturnType<typeof createField>; image: ImageData }>();
+function texture(shape: SdfShape, morph: number) {
+  const step = morphStep(morph);
+  const key = `${shape},${step}`;
+  const cached = textures.get(key);
+  if (cached) return cached;
+  const size = step === 0 || step === 1 ? STILL_SIZE : MORPH_SIZE;
+  let source = fields.get(`${shape},${size}`);
+  if (!source) {
+    const field = createField(shape, size);
+    source = { field, image: new ImageData(field(0), size, size) };
+    fields.set(`${shape},${size}`, source);
+  }
+  source.field(step);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d')!.putImageData(source.image, 0, 0);
+  textures.set(key, canvas);
+  return canvas;
 }
 
-// 两个静止轮廓共享贴图，只在变形期间按 64 级量化重算，并复用 ImageData 避免每帧分配。
-const textures = new Map<SdfShape, (morph: number) => HTMLCanvasElement>();
-function texture(shape: SdfShape, morph: number) {
-  let get = textures.get(shape);
-  if (!get) {
-    const size = 320;
-    const field = createField(shape, size);
-    const image = new ImageData(field(0), size, size);
-    const slots = new Map<number, { canvas: HTMLCanvasElement; value: number }>();
-    get = (value) => {
-      const key = value === 0 || value === 1 ? value : -1;
-      let slot = slots.get(key);
-      if (!slot) {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = size;
-        slot = { canvas, value: -1 };
-        slots.set(key, slot);
-      }
-      if (slot.value !== value) {
-        field(value);
-        slot.canvas.getContext('2d')!.putImageData(image, 0, 0);
-        slot.value = value;
-      }
-      return slot.canvas;
-    };
-    textures.set(shape, get);
-  }
+/** 变形量化到 64 级：同一级的身体画出来一模一样 */
+export function morphStep(morph: number) {
   const m = clamp(morph, 0, 1);
-  const q = m < 0.005 ? 0 : m > 0.995 ? 1 : Math.round(m * 64) / 64;
-  return get(q);
+  return m < 0.005 ? 0 : m > 0.995 ? 1 : Math.round(m * 64) / 64;
 }
 
 // 按画布上下文缓存单位透明度腮红渐变，绘制时仅调 globalAlpha，彻底消除逐帧分配。
@@ -450,33 +440,63 @@ function drawTerminalMorphEye(
   g.restore();
 }
 
-export function drawIcon(g: CanvasRenderingContext2D, shape: SdfShape, f: IconFrame) {
-  const cloud = shape === 'cloud';
-  const ink = cloud ? CLOUD_INK : STAR_INK;
+/** 身体在单位坐标里的摆放：自转，变形中段带一点柔和的果冻膨胀 */
+export function bodyPlace(shape: SdfShape, f: IconFrame): Affine {
+  return mul(rotate(f.rotation), scale(shape === 'cloud' ? 1 : starPop(f.morph)));
+}
 
-  // 1. 身体 SDF 贴图（四角星在变形中段带一点柔和果冻弹性膨胀）
-  g.save();
-  g.rotate(f.rotation);
-  if (!cloud) {
-    const pop = starPop(f.morph);
-    g.scale(pop, pop);
-  }
+/** 身体 SDF 贴图，画满 [-1, 1] */
+export function drawIconBody(g: CanvasRenderingContext2D, shape: SdfShape, morph: number) {
   g.imageSmoothingQuality = 'high';
-  g.drawImage(texture(shape, f.morph), -1, -1, 2, 2);
-  g.restore();
+  g.drawImage(texture(shape, morph), -1, -1, 2, 2);
+}
 
-  const k = clamp(f.terminal, 0, 1);
-  const gaze = 1 - k;
-
-  // 2. 面部基准坐标系（幼态重心：星星在正中微偏下，拱形靠上圆顶，云朵留出高级呼吸留白）
-  g.save();
+/** 脸在单位坐标里的摆放（幼态重心：星星在正中微偏下，拱形靠上圆顶，云朵留出高级呼吸留白）。不跟着身体自转 */
+export function facePlace(shape: SdfShape, f: IconFrame): Affine {
+  const cloud = shape === 'cloud';
+  const gaze = 1 - clamp(f.terminal, 0, 1);
   const baseY = cloud ? 0.0 : -0.015 - f.morph * 0.135;
   const tx = f.x * (cloud ? 0.145 : 0.12) * gaze;
   const ty = f.y * (cloud ? 0.092 : 0.082) * gaze + baseY;
-  g.translate(tx, ty);
-  g.rotate(f.tilt * gaze);
-  const scale = cloud ? 1.36 : 1.06 + 0.09 * f.morph;
-  g.scale(scale, scale);
+  return mul(translate(tx, ty), mul(rotate(f.tilt * gaze), scale(cloud ? 1.36 : 1.06 + 0.09 * f.morph)));
+}
+
+/**
+ * 决定脸长什么样的量，折算成"脸上大约挪多远"（单位坐标）。整张脸的平移、歪头在 facePlace 里，不算在内。
+ * 开合、腮红这些还会改变深浅，权重给得比实际位移大。
+ */
+export function faceShape(shape: SdfShape, f: IconFrame): number[] {
+  return [
+    f.x * 0.06, (f.mx - f.x) * 0.08, (f.my - f.y) * 0.05,
+    f.left * (1 - f.blink) * 0.3, f.right * (1 - f.blink) * 0.3,
+    f.arc * 0.1, f.smile, f.mouth, f.mouthShift * 0.06, f.mouthScale * 0.1,
+    f.blush * 0.3, f.flatTop * 0.3, f.eyeWide * 0.1, f.tongue * 0.3,
+    ...(shape === 'cloud' ? [f.terminal, f.cursor] : []),
+  ];
+}
+
+export function drawIcon(g: CanvasRenderingContext2D, shape: SdfShape, f: IconFrame) {
+  // 1. 身体
+  g.save();
+  const b = bodyPlace(shape, f);
+  g.transform(b.a, b.b, b.c, b.d, b.e, b.f);
+  drawIconBody(g, shape, f.morph);
+  g.restore();
+
+  // 2. 面部基准坐标系
+  g.save();
+  const p = facePlace(shape, f);
+  g.transform(p.a, p.b, p.c, p.d, p.e, p.f);
+  drawIconFace(g, shape, f);
+  g.restore();
+}
+
+/** 五官，画在 facePlace 的坐标系里 */
+export function drawIconFace(g: CanvasRenderingContext2D, shape: SdfShape, f: IconFrame) {
+  const cloud = shape === 'cloud';
+  const ink = cloud ? CLOUD_INK : STAR_INK;
+  const k = clamp(f.terminal, 0, 1);
+  const gaze = 1 - k;
 
   // 3. Muse 风格微腮红（仅 Gemini 四角星，平时暖柔微红，摸头/开心时甜美绽放）
   if (!cloud && f.blush > 0.02) {
@@ -622,6 +642,4 @@ export function drawIcon(g: CanvasRenderingContext2D, shape: SdfShape, f: IconFr
 
     g.restore();
   }
-
-  g.restore();
 }
